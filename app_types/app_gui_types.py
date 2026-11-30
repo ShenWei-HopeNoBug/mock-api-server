@@ -260,6 +260,23 @@ class CopyIntoTestGroupParams(TypedDict, total=False):
   enabled: bool  # 拷入条目的启用态，缺省 True；调用方按入口语义传值（推入 False / 拉取 True）
 
 
+class AddTestGroupApiParams(TypedDict, total=False):
+  """
+  /test_group/create_api 请求参数
+
+  手工新增组内 api 条目：type 由 handler 固定 'TEST_GROUP'，operator 记 'USER'，
+  id 由 MockDB.insert_api 内部生成。group_id 为必填业务参数。
+  """
+  group_id: str  # 目标测试组 ID（必填）
+  url: str
+  method: str
+  request_content_type: str
+  params: str
+  response: str
+  timeout: int
+  enabled: bool  # 缺省 True
+
+
 class AppServerRunningData(TypedDict):
   """
   APP_SERVER 启动结果数据

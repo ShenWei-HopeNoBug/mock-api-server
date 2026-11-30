@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QDialog, QStackedWidget, QVBoxLayout, QWidget
 
 from app_types.app_gui_types import (
   AddMockDataParams,
+  AddTestGroupApiParams,
   AddVariantParams,
   AppServerRunningData,
   BatchDeleteMockDataParams,
@@ -45,9 +46,11 @@ from app_types.db_types import (
 )
 from app_types.qt_bridge_types import RequestHandler
 from config.enum import SERVER
+from config.enum.BIZ_CODE import BIZ_DATA_NOT_FOUND, BIZ_PARAM_MISSING
 from config.theme import qc
 from lib.bridge_lib import BridgeDispatcher
 from lib.db import MockDB, MockDBCache
+from lib.db.utils import _fail
 from lib.decorate import error_catch
 from lib.TInteractObject import TInteractObj
 from lib.webview_lib import WebLoadingWidget, get_webview_dialog_config, resolve_webview_url, setup_devtools
@@ -215,7 +218,7 @@ class MitmproxyDataEditDialog(QDialog):
 
   def _handle_add_mock_data(self, params: AddMockDataParams) -> OperationResultWithOptionalId:
     mock_db: MockDB = MockDBCache.get(self.work_dir)
-    return mock_db.insert_api({'type': 'USER', 'operator': 'USER', **params})
+    return mock_db.insert_api({**params, 'type': 'USER', 'operator': 'USER'})
 
   def _handle_delete_mock_data(self, params: DeleteMockDataParams) -> OperationResult:
     mock_db: MockDB = MockDBCache.get(self.work_dir)
@@ -343,6 +346,16 @@ class MitmproxyDataEditDialog(QDialog):
       operator='USER',
     )
 
+  def _handle_add_test_group_api(self, params: AddTestGroupApiParams) -> OperationResultWithOptionalId:
+    mock_db: MockDB = MockDBCache.get(self.work_dir)
+    group_id = params.get('group_id', '')
+    if not group_id:
+      return _fail(BIZ_PARAM_MISSING, "缺少必填参数: group_id", id=None)
+    if mock_db.get_test_group(group_id) is None:
+      return _fail(BIZ_DATA_NOT_FOUND, f"目标测试组不存在: {group_id}", id=None)
+    # type/operator 定尾强制覆盖，防前端注入；group_id 随 params 透传
+    return mock_db.insert_api({**params, 'type': 'TEST_GROUP', 'operator': 'USER'})
+
   # 请求名称 → handler 映射（/mock_data 命名空间，动作作为路径末级）
   _REQUEST_HANDLERS: ClassVar[Dict[str, RequestHandler['MitmproxyDataEditDialog']]] = {
     '/mock_data/list': _handle_get_mock_data_page,
@@ -368,6 +381,7 @@ class MitmproxyDataEditDialog(QDialog):
     '/test_group/enable': _handle_enable_test_group,
     '/test_group/disable': _handle_disable_test_group,
     '/test_group/copy_into': _handle_copy_into_test_group,
+    '/test_group/create_api': _handle_add_test_group_api,
   }
 
   def showEvent(self, event: QEvent) -> None:

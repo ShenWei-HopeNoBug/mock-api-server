@@ -97,9 +97,10 @@ def _handle_add_test_group_api(self, params: AddTestGroupApiParams) -> Operation
 
 ## 7. 实施记录
 
-| 日期 | 步骤 | 结果 | 备注 |
-| ---- | ---- | ---- | ---- |
-| —    | 待实施 | — | — |
+| 日期       | 步骤                                                                                          | 结果                                                      | 备注   |
+| ---------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------ |
+| 2026-11-30 | `AddTestGroupApiParams` + `_handle_add_test_group_api` + 注册 + QT_BRIDGE.md + `/mock_data/create` 收紧一行 | `pytest tests/` 全过；`ruff check .` 0 错               | 未提交 |
+| 2026-11-30 | `test_test_group.py` 新增 `test_insert_group_api_item_desc_first` 固化契约                     | 同上                                                      | 未提交 |
 
 ## 方案修正
 

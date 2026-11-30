@@ -302,6 +302,7 @@ dispatch → type === 'event' → _handle_event(incoming)
 | `/test_group/enable` | `id` | `null` | 启用组（原子顶替其余组） |
 | `/test_group/disable` | — | `null` | 停用全部组 |
 | `/test_group/copy_into` | `api_id`、`group_id`、`copy_variants`、`enabled` | `{ id }`（新条目） | 拷入 base 接口到组 |
+| `/test_group/create_api` | `group_id`（必填）+ 接口字段 | `{ id }`（新条目） | 手工新增组内 api 条目（type 固定 TEST_GROUP） |
 
 > 注意：`data` 为纯业务载荷，成败只看信封 `status_code`（见「状态语义」）；DB 层 `OperationResult` 的 `status_code`/`status_msg` 已由 `_unpack_result` 上提，不再透传到载荷内。
 

@@ -227,6 +227,18 @@ def test_get_test_group_items_desc_order(mock_db):
   assert [i['id'] for i in g['items']] == [item_id2, item_id1]
 
 
+def test_insert_group_api_item_desc_first(mock_db):
+  # /test_group/create_api 走 insert_api 落 TEST_GROUP 行：组详情 items 收录且倒序居首
+  group_id, _, item_id = _make_group_with_item(mock_db)
+  new_item_id = mock_db.insert_api(
+    _api(url='/manual', type='TEST_GROUP', group_id=group_id)
+  )['id']
+  g = mock_db.get_test_group(group_id)
+  assert [i['id'] for i in g['items']] == [new_item_id, item_id]
+  assert g['items'][0]['type'] == 'TEST_GROUP'
+  assert g['items'][0]['group_id'] == group_id
+
+
 def test_copy_to_missing_group_fails(mock_db):
   api_id = mock_db.insert_api(_api())['id']
   r = mock_db.copy_api_to_group(api_id, 'nope')
