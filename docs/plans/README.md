@@ -18,6 +18,14 @@
 | [test-group-plan](v0_1_6/test-group/test-group-plan.md) | `schema/v6.sql` / `lib/db/*` / `module/mock_server.py` / `lib/server_lib.py` / `qt_win` / `app_types` | 组 CRUD + 原子启用 + 拷入组 + 双层遮蔽匹配 + 过滤修正，三步确认制 | 待实施 |
 | [test-group-page-query-plan](v0_1_6/test-group/test-group-page-query-plan.md) | `lib/db/test_group.py` / `app_types` / `qt_win` / `QT_BRIDGE.md` / `tests` | `/test_group/page` 分页筛选 + `/test_group/enabled` 启用组摘要，纯增量桥方法 | 待实施 |
 
+### webview/
+
+内嵌 webview 弹窗（dataManager / configEdit）页面加载与调试链路。
+
+| 文档 | 范围 | 说明 | 状态 |
+|---|---|---|---|
+| [webview-base-url-plan](v0_1_6/webview/webview-base-url-plan.md) | `lib/webview_lib.py` / `qt_win` 两弹窗 / `QT_BRIDGE.md` / `tests` | base url 模板 env 变量（`{port}` 占位）+ 单点解析 + frozen 守门，dev server 联调零改码，单 commit | 待实施 |
+
 ## v0_1_5/
 
 当前版本工作目录，按功能域分设子目录。
