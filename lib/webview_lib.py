@@ -1,13 +1,18 @@
 # -*- coding: utf-8 -*-
 import math
+import os
 from typing import Optional
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPaintEvent, QPen, QShortcut
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
+import app_env
+from app_types.app_gui_types import AppServerRunningData
 from config.theme import c, qc
+from lib.app_lib import is_app_server_running
+from lib.logger_lib import APP_LOGGER
 
 
 class SpinnerWidget(QWidget):
@@ -136,3 +141,45 @@ def setup_devtools(webview: QWebEngineView, parent: QWidget) -> QWebEngineView:
   shortcut = QShortcut(QKeySequence('F12'), parent)
   shortcut.activated.connect(_toggle)
   return devtools_view
+
+
+# 离线静态资源根目录与部署前缀：构建产物拷入 appServer/static/web-v3/
+WEBVIEW_STATIC_ROOT = './appServer/static'
+WEBVIEW_DEPLOY_PREFIX = '/web-v3'
+
+
+def resolve_webview_url(
+    page_path: str,
+    route: str,
+    app_sever_running_data: Optional[AppServerRunningData] = None,
+    tag: str = 'webview',
+) -> QUrl:
+  """解析 webview 页面完整加载地址
+
+  base url 模板取自 app_env.WEBVIEW_BASE_URL_TEMPLATE（纯常量，跨项目调试改该值即可）。
+  优先级：
+  1. 模板无 {port}（dev/自定义地址，如 http://localhost:3000）→ 直拼，不探测 APP_SERVER
+  2. 模板含 {port} 且 APP_SERVER 运行中 → 替换实际端口后拼接
+  3. 其余 → file:// 离线兜底
+
+  :param page_path: 子应用入口路径，形如 /apps/<app>/index.html（不含 /web-v3 前缀）
+  :param route: hash 路由，形如 #/outputManager
+  :param app_sever_running_data: APP_SERVER 运行数据，仅模板含 {port} 时消费
+  :param tag: 日志 tag，区分调用方
+  :return: 可直接 page.load 的 QUrl
+  """
+  template = app_env.WEBVIEW_BASE_URL_TEMPLATE.strip().rstrip('/')
+  if '{port}' not in template:
+    url = f'{template}{page_path}{route}'
+    APP_LOGGER.info(f'[{tag}]以自定义 base url 加载页面: {url}')
+    return QUrl(url)
+  if is_app_server_running(app_sever_running_data):
+    app_server_port = app_sever_running_data.get('port', 5050)
+    url = f'{template.replace("{port}", str(app_server_port))}{page_path}{route}'
+    APP_LOGGER.info(f'[{tag}]以本地服务方式加载页面: {url}')
+    return QUrl(url)
+  web_path = os.path.abspath(f'{WEBVIEW_STATIC_ROOT}{WEBVIEW_DEPLOY_PREFIX}{page_path}')
+  APP_LOGGER.info(f'[{tag}]以离线文件方式加载页面: {web_path}{route}')
+  local_url = QUrl.fromLocalFile(web_path)
+  local_url.setFragment(route.lstrip('#'))
+  return local_url

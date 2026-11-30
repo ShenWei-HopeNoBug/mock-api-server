@@ -38,6 +38,28 @@
 | `js2qt_signal` | Signal | Qt 内部 | 弹窗内 `receive()` 的订阅源 |
 | `build_qt_response(...)` | static | Qt 内部 | 构造 response 消息体 |
 
+### 页面加载与 base url 模板
+
+页面完整 URL 由 `lib/webview_lib.resolve_webview_url(page_path, route, app_sever_running_data, tag)` 单点解析，两弹窗共用：
+
+```
+{base}{page_path}{route}     page_path = /apps/<app>/index.html，route = #/<route>
+```
+
+base 模板取自 `app_env.WEBVIEW_BASE_URL_TEMPLATE`（纯常量），按优先级解析：
+
+| 优先级 | 条件 | base 来源 | 例 |
+|---|---|---|---|
+| 1 | 模板无 `{port}` | 模板值直拼 | `http://localhost:3000`（vite dev） |
+| 2 | 模板含 `{port}` 且 APP_SERVER 运行 | `{port}` 替换为实际端口 | `http://127.0.0.1:5050/static/web-v3` |
+| 3 | 模板含 `{port}` 但服务未运行 | `file://` 离线兜底 | `./appServer/static/web-v3` |
+
+- **默认模板**：`http://127.0.0.1:{port}/static/web-v3`（等价于原写死逻辑）
+- **`{port}` 语义**：APP_SERVER 实际端口（5050 起自动扫描）；dev 场景直接写字面量端口（`localhost:3000`），不要写 `localhost:{port}`（会被替换成 5050 而非 vite 端口）
+- **生效域**：纯常量、构建期固化——打包态行为由仓库值决定，无运行时注入面（远程页无法拿 QWebChannel 桥）
+- **归一化**：模板值 `strip()` + 去尾斜杠；未知占位符原样保留（`str.replace` 非 `format`）
+- **使用**：跨项目调试将 `app_env.WEBVIEW_BASE_URL_TEMPLATE` 改为 `'http://localhost:3000'` + web-v3 起 `npm run dev` 即可联调（HMR / F12 正常）；调试改动为单行 diff，提交前注意还原
+
 ### JS 端初始化链路
 
 ```

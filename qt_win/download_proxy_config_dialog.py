@@ -18,12 +18,10 @@ from app_types.download_types import (
 from app_types.qt_bridge_types import EventHandler, QtBridgeEvent, RequestHandler
 from config.theme import qc
 from config.work_file import DEFAULT_WORK_DIR, DOWNLOAD_CONFIG_PATH, WORK_FILE_DICT
-from lib.app_lib import is_app_server_running
 from lib.bridge_lib import BridgeDispatcher
-from lib.logger_lib import APP_LOGGER
 from lib.TInteractObject import TInteractObj
 from lib.utils_lib import ConfigFileManager
-from lib.webview_lib import WebLoadingWidget, get_webview_dialog_config, setup_devtools
+from lib.webview_lib import WebLoadingWidget, get_webview_dialog_config, resolve_webview_url, setup_devtools
 
 
 class DownloadProxyConfigDialog(QDialog):
@@ -144,22 +142,11 @@ class DownloadProxyConfigDialog(QDialog):
     # F12 打开内嵌 DevTools
     self._devtools_view = setup_devtools(webview, self)
 
-    # 离线页面路径
+    # 页面入口与 hash 路由；base url 经 resolve_webview_url 统一解析
+    # （app_env.WEBVIEW_BASE_URL_TEMPLATE 模板 → APP_SERVER → 离线文件兜底）
     web_route = '#/downloadProxy'
-    web_base_path = '/web-v3/apps/configEdit/index.html'
-
-    # 检查 APP_SERVER 是否正常启动
-    if is_app_server_running(self.app_sever_running_data):
-      app_server_port = self.app_sever_running_data.get('port', 5050)
-      local_server_url = f"http://127.0.0.1:{app_server_port}/static{web_base_path}{web_route}"
-      APP_LOGGER.info(f"[download_proxy_config_dialog]以本地服务方式加载编辑页面: {local_server_url}")
-      current_page.load(QUrl(local_server_url))
-    else:
-      web_path = os.path.abspath(f"./appServer/static{web_base_path}")
-      APP_LOGGER.info(f"[download_proxy_config_dialog]以离线文件方式加载编辑页面: {web_path}{web_route}")
-      local_url = QUrl.fromLocalFile(web_path)
-      local_url.setFragment(web_route.lstrip('#'))
-      current_page.load(local_url)
+    web_page_path = '/apps/configEdit/index.html'
+    current_page.load(resolve_webview_url(web_page_path, web_route, self.app_sever_running_data, tag='downloadProxy'))
 
     layout = QVBoxLayout()
     layout.setContentsMargins(0, 0, 0, 0)

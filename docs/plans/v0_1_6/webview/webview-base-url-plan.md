@@ -163,10 +163,22 @@ uv run pytest          # 全绿
 
 | 日期 | 步骤 | 结果 | 备注 |
 |---|---|---|---|
-| — | — | — | — |
+| 2026-11-30 | `webview_lib` 常量×4 + `_get_webview_base_url_template` + `resolve_webview_url`；两弹窗接入 + import/残留清理；`test_webview_lib.py` 8 用例；`QT_BRIDGE.md` 补「页面加载与环境变量」节 | ruff 0 错误；pytest 186 passed / 1 skipped | 按原 env 方案实施，经确认后按修正1重构 |
+| 2026-11-30 | 按修正1重构：env 契约收敛为 `app_env.WEBVIEW_BASE_URL_TEMPLATE` 纯常量；删 `_get_webview_base_url_template`/frozen 守门/`WEBVIEW_BASE_URL_ENV`；测试改写为 patch 常量模型（7 用例）；QT_BRIDGE.md 小节同步 | ruff 0 错误；pytest 185 passed / 1 skipped | 未提交，待确认 |
 
 ## 14. 方案修正
 
 | 日期 | 修正内容 | 原因 |
 |---|---|---|
-| — | — | — |
+| 2026-11-30 | 见修正1：env 变量方案收敛为 `app_env.py` 纯常量 | 用户意图对齐：「环境变量」指 `app_env.py` 配置项而非 OS 环境变量；纯常量构建期固化，天然免 frozen 守门 |
+
+### 修正1（2026-11-30）：OS 环境变量收敛为 `app_env.py` 纯常量
+
+正文 §2/§3/§4/§8/§10 中 env 变量（`MOCK_WEBVIEW_BASE_URL`）设计整体作废，替换为：
+
+- **契约**：`app_env.WEBVIEW_BASE_URL_TEMPLATE = 'http://127.0.0.1:{port}/static/web-v3'` 纯常量；切 dev 直接改值为 `'http://localhost:3000'`（单行 diff，提交前还原）。无 `WEBVIEW_BASE_URL_ENV` 常量、无 `os.environ` 读取、无 `_get_webview_base_url_template()`。
+- **解析**：`resolve_webview_url` 改为 `template = app_env.WEBVIEW_BASE_URL_TEMPLATE.strip().rstrip('/')`，其余三分支判定不变；删「env 显式 {port} + 服务挂」warning 分支（默认模板本身含 `{port}`，file 兜底为标准路径，无可区分性）。
+- **frozen 守门删除**：纯常量随构建期固化进 PYZ，打包态行为由仓库值决定，无运行时 env 注入面——安全目标由「守门」转为「根本不可注入」，更优。
+- **测试**：`monkeypatch.setattr(app_env, 'WEBVIEW_BASE_URL_TEMPLATE', ...)` 替代 setenv；每用例显式设模板（本机改动不影响套件）；删 frozen/空白 env 两用例（场景不存在）。
+- **使用方式**：改 `app_env.py` 常量值切 dev；仍为单行可恢复改动，但恢复是「改回」而非「删 env」。
+- **改动增量**：`app_env.py` +5 行；`webview_lib` 净减 ~17 行；测试 8→7 用例。其余（两弹窗接入、QT_BRIDGE.md 落点、行为矩阵、零改动面）不变。

@@ -24,7 +24,7 @@
 
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
-| [webview-base-url-plan](v0_1_6/webview/webview-base-url-plan.md) | `lib/webview_lib.py` / `qt_win` 两弹窗 / `QT_BRIDGE.md` / `tests` | base url 模板 env 变量（`{port}` 占位）+ 单点解析 + frozen 守门，dev server 联调零改码，单 commit | 待实施 |
+| [webview-base-url-plan](v0_1_6/webview/webview-base-url-plan.md) | `app_env.py` / `lib/webview_lib.py` / `qt_win` 两弹窗 / `QT_BRIDGE.md` / `tests` | base url 模板常量（`{port}` 占位）+ `resolve_webview_url` 单点解析，dev server 联调改单行常量，单 commit | 已实施 |
 
 ## v0_1_5/
 
