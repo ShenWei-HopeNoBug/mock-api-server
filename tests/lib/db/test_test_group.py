@@ -216,6 +216,17 @@ def test_copy_api_to_group_default_enabled(mock_db):
   assert mock_db.get_api_detail(r['id'])['enabled'] is True
 
 
+def test_get_test_group_items_desc_order(mock_db):
+  group_id = mock_db.insert_test_group(_group())['id']
+  api_id1 = mock_db.insert_api(_api(url='/a'))['id']
+  api_id2 = mock_db.insert_api(_api(url='/b'))['id']
+  item_id1 = mock_db.copy_api_to_group(api_id1, group_id, operator='USER')['id']
+  item_id2 = mock_db.copy_api_to_group(api_id2, group_id, operator='USER')['id']
+  g = mock_db.get_test_group(group_id)
+  # 组详情 items 按 created_at/id 倒序：后拷入的排最前
+  assert [i['id'] for i in g['items']] == [item_id2, item_id1]
+
+
 def test_copy_to_missing_group_fails(mock_db):
   api_id = mock_db.insert_api(_api())['id']
   r = mock_db.copy_api_to_group(api_id, 'nope')

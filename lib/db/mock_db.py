@@ -31,9 +31,10 @@ class MockDB(BaseSQLiteDB, ApiDataMixin, StaticDataMixin, ApiResponseVariantMixi
   def _fetch_group_items(self, group_id: str) -> List[ApiData]:
     """覆写 TestGroupMixin._fetch_group_items hook，委托给 ApiDataMixin.get_api_list
 
-    组内条目 = type='TEST_GROUP' 且 group_id 匹配的 api_data 行，按 created_at/id 正序返回
+    组内条目 = type='TEST_GROUP' 且 group_id 匹配的 api_data 行，按 created_at/id 倒序返回
+    （仅服务组详情页展示序；mock 匹配层 create_api_map 自建正序快照，不经此 hook）
     """
-    return self.get_api_list(ApiQuery(api_type='TEST_GROUP', group_id=group_id))
+    return self.get_api_list(ApiQuery(api_type='TEST_GROUP', group_id=group_id), reverse=True)
 
   def _migrate_schema(self, from_version: int, to_version: int) -> None:
     """执行 schema 版本迁移，调度各 Mixin 的表级迁移逻辑（整体一个事务）"""
