@@ -9,6 +9,14 @@
 
 新版本迭代目录，按功能域分设子目录。
 
+### capture/
+
+抓包系统演进：录制管线「传感层 + 消费者」重构（事件溯源式传感器三步走），上游讨论 `docs/discussions/CAPTURE_PROXY_AND_AGENT_HOOK_DISCUSSION.md` §7。
+
+| 文档 | 范围 | 说明 | 状态 |
+|---|---|---|---|
+| [capture-consumer-seam-plan](v0_1_6/capture/capture-consumer-seam-plan.md) | `module/request_catch.py` / `module/capture_consumers.py` / `tests/module/` | 消费者缝抽离（纯重构零行为变化，保留 done() 统一写库）+ 消费者单测，单 commit | 待实施 |
+
 ### test-group/
 
 测试组（测试任务）：第 4 优先级层 mock 数据分组 + 一键启用/停用遮蔽。本仓为总体方案与 Qt 侧实施；web 侧见 `mock-api-server-web-v3` 仓对应目录。
