@@ -554,7 +554,12 @@ def api_consumer(tmp_work_dir):
 
 ## 实施记录
 
-（待实施）
+- 实施内容：按附录 A 定稿落地 `module/capture_consumers.py`（新增 196 行）+ `module/request_catch.py` 重写为壳（228→117 行）；新增 `tests/module/`（conftest `make_flow` 工厂 + `test_capture_consumers.py` 22 例 + `test_request_catch.py` 7 例）；
+- 验证：`ruff check .` 归零；`pytest` 全量 217 passed / 1 skipped（含新增 29 例）；运行时导入链 `asyncio_mitmproxy_server → request_catch` 冒烟通过；
+- 与附录的偏离：
+  - `make_flow` 工厂由「`test_capture_consumers.py` 内部函数」调整为 `tests/module/conftest.py` 共享 fixture（复用现有 `make_handler` 工厂夹具模式，供两个测试文件共用）；
+  - 去重用例修正：初版「GET query 键序乱序去重」前提不成立——`search_key` 含 URL，`?a=1&b=2`/`?b=2&a=1` 本就不同 key；真实乱序去重场景为「同 URL + POST 体键序乱序」（md5_key 经 `format_and_sort_json_string` 排序后相同），用例按此修正并另补「同 URL GET 重复抓取去重」；
+- 待人工回归：GUI 抓包会话「抓→停→数据管理列表出记录」端到端验证（自动化已覆盖过滤/提取/攒批/入库链路，剩余为 mitmproxy 真链路冒烟）。
 
 ## 方案修正
 
