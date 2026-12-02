@@ -16,6 +16,7 @@
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
 | [capture-consumer-seam-plan](v0_1_6/capture/capture-consumer-seam-plan.md) | `module/request_catch.py` / `module/capture_consumers.py` / `tests/module/` | 消费者缝抽离（纯重构零行为变化，保留 done() 统一写库）+ 消费者单测，单 commit | 已实施 |
+| [capture-micro-batch-plan](v0_1_6/capture/capture-micro-batch-plan.md) | `schema/v7.sql` / `lib/db/*` / `module/capture_consumers.py` / `module/request_catch.py` / `qt_win/app.py` / `app_types` / `tests` | 攒批边抓边存（key_index 会话级去重 + pending 2000 上限 + 同步 flush）+ `capture_session_id` 溯源列，治 done() 崩溃全丢 | 待实施 |
 
 ### test-group/
 
