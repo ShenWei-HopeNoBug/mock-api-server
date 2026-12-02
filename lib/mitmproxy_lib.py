@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+from typing import Tuple
+
 from app_types.db_types import ApiRecord
 from app_types.mitmproxy_types import (
   ResponseCacheDict,
@@ -12,9 +14,8 @@ from lib.utils_lib import (
 )
 
 
-# 保存抓包数据到缓存
-@error_catch(error_msg='保存抓包数据到缓存失败')
-def save_response_to_cache(record: ApiRecord, cache: ResponseCacheDict) -> None:
+# 计算抓包记录的去重键（search_key 桶键 + md5_key 条目键），供写入与索引回填共用
+def build_response_cache_keys(record: ApiRecord) -> Tuple[str, str]:
   url: str = record.get('url', '')
   method: str = record.get('method', '')
   params: str = record.get('params', JsonFormat.dumps({}))
@@ -26,6 +27,13 @@ def save_response_to_cache(record: ApiRecord, cache: ResponseCacheDict) -> None:
   secret_key = '{}-{}-{}'.format(method, request_content_type, sort_params)
   md5_key = create_md5(secret_key)
   search_key = '{}-{}-{}'.format(url, method, request_content_type)
+  return search_key, md5_key
+
+
+# 保存抓包数据到缓存
+@error_catch(error_msg='保存抓包数据到缓存失败')
+def save_response_to_cache(record: ApiRecord, cache: ResponseCacheDict) -> None:
+  search_key, md5_key = build_response_cache_keys(record)
   # 创建新 url 的答案映射 dict
   if search_key not in cache:
     cache[search_key] = {}

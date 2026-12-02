@@ -9,6 +9,7 @@ from app_types.request_types import RequestContentType
 from lib.utils_lib import (
   JsonFormat,
   create_md5,
+  generate_capture_session_id,
   get_request_content_type,
   get_url_domain,
   is_file_request,
@@ -34,6 +35,18 @@ def test_md5_default_empty():
 
 def test_md5_differs():
   assert create_md5('a') != create_md5('b')
+
+
+# ---------- generate_capture_session_id ----------
+
+
+def test_capture_session_id_format_and_unique():
+  import re
+
+  sid = generate_capture_session_id()
+  # capture-YYYYMMDD-HHMMSS-4位hex 形态：可读可排序
+  assert re.fullmatch(r'capture-\d{8}-\d{6}-[0-9a-f]{4}', sid)
+  assert generate_capture_session_id() != generate_capture_session_id()
 
 
 # ---------- is_url_match（includes 为正则） ----------

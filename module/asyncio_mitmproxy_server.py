@@ -35,7 +35,12 @@ async def mitmproxy_task(
   work_dir = mitmproxy_config.get('work_dir', '.')
   mitmproxy_log = mitmproxy_config.get('mitmproxy_log', False)
   options = Options(listen_host=host, listen_port=port)
-  request_recorder = RequestRecorder(work_dir=work_dir, stop_event=stop_event, ready_event=ready_event)
+  request_recorder = RequestRecorder(
+    work_dir=work_dir,
+    stop_event=stop_event,
+    ready_event=ready_event,
+    session_id=mitmproxy_config.get('session_id') or '',
+  )
   addons = [request_recorder]
 
   # 创建 DumpMaster 实例

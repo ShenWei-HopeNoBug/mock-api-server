@@ -7,7 +7,7 @@ from app_types.db_types import ApiQuery
 from config.work_file import DB_DATA_PATH, MITMPROXY_CONFIG_PATH
 from lib.db import MockDB
 from lib.utils_lib import JsonFormat
-from module.capture_consumers import ApiRecordConsumer, StaticAssetConsumer
+from module.capture_consumers import DEFAULT_FLUSH_BATCH_SIZE, ApiRecordConsumer, StaticAssetConsumer
 from module.request_catch import RequestRecorder
 
 INCLUDE_DOMAIN = r'api\.example\.com'
@@ -41,6 +41,12 @@ def _db_reader(work_dir: str) -> MockDB:
   return MockDB(f'{work_dir}{DB_DATA_PATH}')
 
 
+def _write_config(tmp_work_dir: str, config: dict) -> None:
+  config_path = f'{tmp_work_dir}{MITMPROXY_CONFIG_PATH}'
+  with open(config_path, 'w', encoding='utf-8') as fl:
+    fl.write(JsonFormat.dumps(config))
+
+
 class TestRequestRecorderShell:
   def test_config_loaded_into_consumers(self, recorder):
     assert recorder.include_path == [INCLUDE_DOMAIN]
@@ -50,27 +56,25 @@ class TestRequestRecorderShell:
 
   def test_response_dispatched_to_api_consumer(self, recorder, make_flow):
     recorder.response(make_flow('https://api.example.com/users?a=1'))
-    assert len(_api_consumer(recorder).response_cache_dict) == 1
-    assert _static_consumer(recorder).static_cache_dict == {}
+    assert _api_consumer(recorder)._pending_size() == 1
+    assert _static_consumer(recorder).pending_static == {}
 
   def test_request_dispatched_to_static_consumer(self, recorder, make_flow):
     recorder.request(make_flow('https://static.example.com/app.js'))
-    assert len(_static_consumer(recorder).static_cache_dict) == 1
-    assert _api_consumer(recorder).response_cache_dict == {}
+    assert len(_static_consumer(recorder).pending_static) == 1
+    assert _api_consumer(recorder).pending == {}
 
   def test_stop_event_blocks_dispatch(self, tmp_work_dir, make_flow):
     stop_event = Event()
-    config_path = f'{tmp_work_dir}{MITMPROXY_CONFIG_PATH}'
-    with open(config_path, 'w', encoding='utf-8') as fl:
-      fl.write(JsonFormat.dumps({'include_path': [INCLUDE_DOMAIN], 'static_include_path': []}))
+    _write_config(tmp_work_dir, {'include_path': [INCLUDE_DOMAIN], 'static_include_path': []})
     rec = RequestRecorder(work_dir=tmp_work_dir, stop_event=stop_event)
     try:
       stop_event.set()
       rec.response(make_flow('https://api.example.com/users'))
       rec.request(make_flow('https://api.example.com/app.js'))
       assert rec.mitmproxy_stop_signal is True
-      assert _api_consumer(rec).response_cache_dict == {}
-      assert _static_consumer(rec).static_cache_dict == {}
+      assert _api_consumer(rec).pending == {}
+      assert _static_consumer(rec).pending_static == {}
     finally:
       rec.mock_db.close()
 
@@ -88,8 +92,8 @@ class TestRequestRecorderShell:
     recorder.request(make_flow('https://static.example.com/app.js'))
     recorder.done()
 
-    assert _api_consumer(recorder).response_cache_dict == {}
-    assert _static_consumer(recorder).static_cache_dict == {}
+    assert _api_consumer(recorder).pending == {}
+    assert _static_consumer(recorder).pending_static == {}
     assert recorder.mock_db._closed is True
 
     reader = _db_reader(tmp_work_dir)
@@ -97,13 +101,68 @@ class TestRequestRecorderShell:
       rows = reader.get_api_list(ApiQuery(api_types=['MITMPROXY']))
       assert len(rows) == 1
       assert rows[0]['url'] == 'https://api.example.com/users?a=1'
+      # 抓包来源行携带会话 id
+      assert rows[0]['capture_session_id'] == recorder.session_id
       static_rows = reader.get_static_list()
       assert len(static_rows) == 1
       assert static_rows[0]['url'] == 'https://static.example.com/app.js'
+      assert static_rows[0]['capture_session_id'] == recorder.session_id
     finally:
       reader.close()
 
   def test_done_empty_cache_keeps_behavior(self, recorder):
-    # 空缓存照常 flush + 关库（与原 done() 空表照调批量接口一致）
+    # 空 pending flush 为 no-op，done() 照常关库
     recorder.done()
     assert recorder.mock_db._closed is True
+
+  def test_session_id_self_minted_when_missing(self, recorder):
+    # 未注入 session_id 时 init 自铸兜底，且与消费者一致
+    assert recorder.session_id.startswith('capture-')
+    assert _api_consumer(recorder).session_id == recorder.session_id
+    assert _static_consumer(recorder).session_id == recorder.session_id
+
+  def test_session_id_injected(self, tmp_work_dir):
+    _write_config(tmp_work_dir, {'include_path': [INCLUDE_DOMAIN], 'static_include_path': []})
+    rec = RequestRecorder(work_dir=tmp_work_dir, session_id='capture-test-xx')
+    try:
+      assert rec.session_id == 'capture-test-xx'
+      assert _api_consumer(rec).session_id == 'capture-test-xx'
+    finally:
+      rec.mock_db.close()
+
+  def test_incremental_rows_visible_before_done(self, recorder, tmp_work_dir, make_flow):
+    # micro-batch：攒批入库的数据在 done() 前即可被同库连接读到
+    consumer = _api_consumer(recorder)
+    consumer.flush_batch_size = 2
+    recorder.response(make_flow('https://api.example.com/u1?a=1'))
+    recorder.response(make_flow('https://api.example.com/u2?a=2'))
+    rows = recorder.mock_db.get_api_list(ApiQuery(api_types=['MITMPROXY']))
+    assert len(rows) == 2
+
+  @pytest.mark.parametrize('bad_value', [0, -5, 'x', 1.5, True])
+  def test_flush_batch_size_invalid_falls_back(self, tmp_work_dir, bad_value):
+    _write_config(tmp_work_dir, {
+      'include_path': [INCLUDE_DOMAIN],
+      'static_include_path': [],
+      'flush_batch_size': bad_value,
+    })
+    rec = RequestRecorder(work_dir=tmp_work_dir)
+    try:
+      assert rec.flush_batch_size == DEFAULT_FLUSH_BATCH_SIZE
+      assert _api_consumer(rec).flush_batch_size == DEFAULT_FLUSH_BATCH_SIZE
+    finally:
+      rec.mock_db.close()
+
+  def test_flush_batch_size_custom_value(self, tmp_work_dir):
+    _write_config(tmp_work_dir, {
+      'include_path': [INCLUDE_DOMAIN],
+      'static_include_path': [],
+      'flush_batch_size': 7,
+    })
+    rec = RequestRecorder(work_dir=tmp_work_dir)
+    try:
+      assert rec.flush_batch_size == 7
+      assert _api_consumer(rec).flush_batch_size == 7
+      assert _static_consumer(rec).flush_batch_size == 7
+    finally:
+      rec.mock_db.close()

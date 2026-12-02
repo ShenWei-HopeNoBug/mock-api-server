@@ -287,7 +287,15 @@ self.static_index: StaticIndexDict = {}
 
 > 增量追加，不改正文。
 
-（待实施）
+### 2026-01-20 主体实施完成（§14 步骤 1–5）
+
+- **类型层**：`app_types/db_types.py`（`ApiResponseUpdate`、`BatchOperationResult` + `ids`/`missing_ids`、`capture_session_id` 入 `ApiRecord`/`ApiData`/`ApiQuery`）；`app_types/mitmproxy_types.py`（`KeyIndexDict`/`StaticIndexDict`/`DeadKeySet`、`MitmproxyConfig.flush_batch_size`、`MitmproxyRunConfig.session_id`）；`config/enum/DATABASE.py` `API_INSERT_DEFAULTS` + `capture_session_id: ''`；`config/work_file.py` 配置模板 + `flush_batch_size`；`lib/utils_lib.py` `generate_capture_session_id`
+- **DB 层**：`schema/v7.sql` 新建；`constants.py` `CURRENT_SCHEMA_VERSION=7`；`api_data.py` v7 迁移分支 + INSERT 列 + `batch_update_api_response` + where 分支 + SELECT 列/映射；`static_data.py` 迁移 + `batch_insert_static` 返 ids（带 `capture_session_id` kwarg）+ `get_static_list`
+- **session_id 链路**：`qt_win/app.py` 铸 id 入 share_dict（两清理点重置）→ `asyncio_mitmproxy_server.py` 透传 → `request_catch.py`（`session_id`/`flush_batch_size` 成员 + 缺省自铸兜底 + 配置读取校验 + 消费者注入）
+- **消费者**：`mitmproxy_lib.py` 抽出 `build_response_cache_keys`（handle 写入前需 key 做 dead/上限检查）；`capture_consumers.py` 两消费者三结构改造（pending/key_index/dead_keys、pending_static/static_index）、阈值触发 flush、INSERT 回填/UPDATE 只写 response/missing→dead、2000 上限丢新 key、批次日志
+- **测试**：`test_capture_consumers.py` 重写（去重/dead/触顶/阈值/失败重试幂等/UPDATE 保字段/静态资源对称）；`test_request_catch.py` 重写（装配/stop_event/done 冲刷/session_id 注入与自铸/配置回落/增量可见）；`test_api_data.py` + v7 迁移/ids/capture_session_id 过滤与不可变/`batch_update_api_response`；`test_static_data.py` 新建；`test_utils_lib.py` + id 格式用例
+- **验证**：`ruff check .` 归零；`pytest` 244 过 1 跳过全绿
+- **遗留**：真机冒烟（§14 步骤 6）待执行
 
 ## 17. 方案修正
 

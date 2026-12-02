@@ -2,7 +2,7 @@
 """
 数据库相关的类型定义
 """
-from typing import List, Optional, TypedDict, Union
+from typing import List, NotRequired, Optional, TypedDict, Union
 
 
 class ApiRecord(TypedDict, total=False):
@@ -24,6 +24,7 @@ class ApiRecord(TypedDict, total=False):
   request_content_type: str  # 请求 content-type 枚举值，可选值: 'NONE' / 'APPLICATION_JSON' / 'MULTIPART_FORM_DATA' / 'APPLICATION_X_WWW_FORM_URLENCODED'；GET 请求固定为 'NONE'
   operator: str  # 最后更新者，如 'USER' / 'MCP'，每次 update 会变更为当前操作者，缺省为空字符串
   group_id: str  # 所属测试组 id，仅 type='TEST_GROUP' 行有意义；仅创建时生效，update 时忽略（创建后不可变），缺省为空字符串
+  capture_session_id: str  # 抓包会话 id，仅抓包消费者写入的行有值；仅创建时生效，update 时忽略（创建后不可变），缺省为空字符串
 
 
 class ApiData(TypedDict):
@@ -44,6 +45,7 @@ class ApiData(TypedDict):
   request_content_type: str  # 请求 content-type 枚举值: 'NONE' / 'APPLICATION_JSON' / 'MULTIPART_FORM_DATA' / 'APPLICATION_X_WWW_FORM_URLENCODED'
   operator: str  # 操作来源，如 'USER' / 'MCP'，空字符串表示历史数据
   group_id: str  # 所属测试组 id，仅 type='TEST_GROUP' 行有值，base 类型行为空字符串
+  capture_session_id: str  # 抓包会话 id，仅抓包来源行有值，其余来源为空字符串
   created_at: str  # 创建时间，格式 'YYYY-MM-DD HH:MM:SS.sss'
   updated_at: str  # 更新时间，格式 'YYYY-MM-DD HH:MM:SS.sss'
 
@@ -99,6 +101,18 @@ class ApiQuery(TypedDict, total=False):
   create_end_time: Optional[str]  # 创建时间区间终点，格式 'YYYY-MM-DD HH:MM:SS.sss'
   operator: Optional[str]  # 操作来源精确匹配，如 'USER' / 'MCP'
   group_id: Optional[str]  # 所属测试组 id 精确匹配，空字符串/None 不筛选
+  capture_session_id: Optional[str]  # 抓包会话 id 精确匹配，空字符串/None 不筛选
+
+
+class ApiResponseUpdate(TypedDict):
+  """
+  抓包响应体批量更新项
+
+  用于 batch_update_api_response 的入参：仅更新 response 与 updated_at，
+  同 key 重复命中时其余字段皆是去重 key 成分，唯一变量是响应体。
+  """
+  id: str  # 已落库 api_data 行 id
+  response: str  # 最新响应体，JSON 字符串
 
 
 class ApiResponseVariantInsertRecord(TypedDict, total=False):
@@ -227,6 +241,7 @@ class ApiDataDetail(TypedDict):
   request_content_type: str  # 请求 content-type 枚举值: 'NONE' / 'APPLICATION_JSON' / 'MULTIPART_FORM_DATA' / 'APPLICATION_X_WWW_FORM_URLENCODED'
   operator: str  # 操作来源，如 'USER' / 'MCP'，空字符串表示历史数据
   group_id: str  # 所属测试组 id，仅 type='TEST_GROUP' 行有值，base 类型行为空字符串
+  capture_session_id: str  # 抓包会话 id，仅抓包来源行有值，其余来源为空字符串
   created_at: str  # 创建时间，格式 'YYYY-MM-DD HH:MM:SS.sss'
   updated_at: str  # 更新时间，格式 'YYYY-MM-DD HH:MM:SS.sss'
 
@@ -301,6 +316,7 @@ class StaticData(TypedDict):
   url: str  # 静态资源 URL
   type: str  # 数据来源类型
   operator: str  # 操作来源，如 'USER' / 'MCP'，空字符串表示历史数据
+  capture_session_id: str  # 抓包会话 id，仅抓包来源行有值，其余来源为空字符串
   created_at: str  # 创建时间
   updated_at: str  # 更新时间
 
@@ -341,6 +357,8 @@ class BatchOperationResult(OperationResult):
   用于批量插入、批量删除等操作，返回操作成功状态及影响记录数等信息。
   """
   affected_count: int  # 影响的记录数
+  ids: NotRequired[List[str]]          # 成功插入的行 id，顺序与入参一致
+  missing_ids: NotRequired[List[str]]  # 批量更新未命中的行 id（行已被外部删除）
 
 
 # 统一的操作结果类型别名

@@ -19,8 +19,10 @@ from config.work_file import (
 )
 from lib.db import MockDB
 from lib.logger_lib import CATCH_LOGGER
+from lib.utils_lib import generate_capture_session_id
 from lib.work_file_lib import create_work_files
 from module.capture_consumers import (
+  DEFAULT_FLUSH_BATCH_SIZE,
   ApiRecordConsumer,
   FlowDispatcher,
   StaticAssetConsumer,
@@ -33,7 +35,8 @@ class RequestRecorder:
       self,
       work_dir: str = '.',
       ready_event: Optional[EventType] = None,
-      stop_event: Optional[EventType] = None
+      stop_event: Optional[EventType] = None,
+      session_id: str = ''
   ):
     # 工作目录
     self.work_dir: str = work_dir
@@ -53,6 +56,10 @@ class RequestRecorder:
     self.include_path: IncludePath = ''
     # 静态资源包含的 path（正则字符串列表）
     self.static_include_path: List[str] = []
+    # 攒批入库阈值（mitmproxy_config.json flush_batch_size，缺失/非法回落默认值）
+    self.flush_batch_size: int = DEFAULT_FLUSH_BATCH_SIZE
+    # 抓包会话 id（父进程铸造传入；缺省在 init 自铸兜底）
+    self.session_id: str = session_id
     # flow 事件派发器（init 装配消费者）
     self.dispatcher: Optional[FlowDispatcher] = None
 
@@ -66,10 +73,24 @@ class RequestRecorder:
     create_work_files(self.work_dir)
     # 加载抓包配置
     self.load_mitmproxy_config()
+    # session_id 缺省自铸兜底（测试/直跑路径无父进程注入）
+    if not self.session_id:
+      self.session_id = generate_capture_session_id()
+    CATCH_LOGGER.info('抓包会话开始：session_id={}'.format(self.session_id))
     # 装配消费者：注册序即派发/收尾序（先 API 后静态，保持原 done() 顺序）
     consumers: List[CaptureConsumer] = [
-      ApiRecordConsumer(mock_db=self.mock_db, include_path=self.include_path),
-      StaticAssetConsumer(mock_db=self.mock_db, static_include_path=self.static_include_path),
+      ApiRecordConsumer(
+        mock_db=self.mock_db,
+        include_path=self.include_path,
+        flush_batch_size=self.flush_batch_size,
+        session_id=self.session_id,
+      ),
+      StaticAssetConsumer(
+        mock_db=self.mock_db,
+        static_include_path=self.static_include_path,
+        flush_batch_size=self.flush_batch_size,
+        session_id=self.session_id,
+      ),
     ]
     self.dispatcher = FlowDispatcher(consumers)
 
@@ -86,6 +107,13 @@ class RequestRecorder:
       mitmproxy_config: MitmproxyConfig = json.loads(fl.read())
       self.include_path = mitmproxy_config.get('include_path', '')
       self.static_include_path = mitmproxy_config.get('static_include_path', [])
+      # 攒批阈值校验：仅接受正整数（bool 是 int 子类须排除），非法值回落默认
+      raw_batch_size = mitmproxy_config.get('flush_batch_size')
+      if isinstance(raw_batch_size, int) and not isinstance(raw_batch_size, bool) and raw_batch_size > 0:
+        self.flush_batch_size = raw_batch_size
+      elif raw_batch_size is not None:
+        CATCH_LOGGER.warning(
+          'flush_batch_size 配置非法（{}），回落默认值 {}'.format(raw_batch_size, DEFAULT_FLUSH_BATCH_SIZE))
 
   # 接口请求
   def request(self, flow: http.HTTPFlow) -> None:

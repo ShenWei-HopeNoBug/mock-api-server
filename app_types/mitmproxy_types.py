@@ -3,7 +3,7 @@
 mitmproxy 抓包相关的类型定义
 """
 from enum import Enum
-from typing import TYPE_CHECKING, Dict, List, Protocol, TypedDict, Union
+from typing import TYPE_CHECKING, Dict, List, Protocol, Set, Tuple, TypedDict, Union
 
 from app_types.db_types import ApiRecord
 
@@ -20,6 +20,7 @@ class StaticRecord(TypedDict, total=False):
   """
   type: str  # 数据来源类型，如 'MITMPROXY'
   url: str  # 静态资源 URL
+  capture_session_id: str  # 抓包会话 id
 
 
 # 抓包包含 path 规则类型（正则字符串或正则字符串列表）
@@ -34,6 +35,7 @@ class MitmproxyConfig(TypedDict, total=False):
   """
   include_path: IncludePath  # 抓包链接要包含的文本内容（正则字符串或正则字符串列表）
   static_include_path: List[str]  # 抓包静态资源链接要包含的文本内容（正则字符串列表）
+  flush_batch_size: int  # 攒批入库阈值（pending 内 unique key 数），缺失/非法时回落默认值
 
 
 class MitmproxyRunConfig(TypedDict, total=False):
@@ -44,6 +46,7 @@ class MitmproxyRunConfig(TypedDict, total=False):
   port: int
   work_dir: str
   mitmproxy_log: bool
+  session_id: str  # 抓包会话 id（父进程铸造传入，缺省时子进程自铸兜底）
 
 
 # 抓包缓存数据结构: {search_key: {md5_key: ApiRecord, ...}, ...}
@@ -51,6 +54,15 @@ ResponseCacheDict = Dict[str, Dict[str, ApiRecord]]
 
 # 静态资源缓存数据结构: {md5_key: StaticRecord, ...}
 StaticCacheDict = Dict[str, StaticRecord]
+
+# 已落库 key → api_id 索引（与 ResponseCacheDict 同构，会话常驻，只存 id 极轻）
+KeyIndexDict = Dict[str, Dict[str, str]]  # {search_key: {md5_key: api_id}, ...}
+
+# 静态资源已落库索引: {md5_key: static_row_id, ...}
+StaticIndexDict = Dict[str, str]
+
+# 死信集：本会话写入后被外部删除的 key，后续命中丢弃（尊重显式删除意图）
+DeadKeySet = Set[Tuple[str, str]]  # {(search_key, md5_key), ...}
 
 
 # 抓包事件阶段：标记 flow 事件来自哪个 mitmproxy 钩子

@@ -42,32 +42,40 @@ class StaticDataMixin:
       if not self._column_exists('static_data', 'operator'):
         self._conn.execute("ALTER TABLE static_data ADD COLUMN operator TEXT NOT NULL DEFAULT ''")
       DB_LOGGER.info('StaticDataMixin schema 迁移: v3 → v4, static_data 新增 operator 字段')
+    if from_version < 7 <= to_version:
+      # v6 → v7: static_data 新增 capture_session_id 字段（抓包会话溯源，仅抓包写入行有值）
+      if not self._column_exists('static_data', 'capture_session_id'):
+        self._conn.execute("ALTER TABLE static_data ADD COLUMN capture_session_id TEXT NOT NULL DEFAULT ''")
+      DB_LOGGER.info('StaticDataMixin schema 迁移: v6 → v7, static_data 新增 capture_session_id 字段')
 
   # 批量写静态资源到 DB
   @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, "批量插入失败", affected_count=0))
-  def batch_insert_static(self, urls: List[str]) -> BatchOperationResult:
+  def batch_insert_static(self, urls: List[str], capture_session_id: str = '') -> BatchOperationResult:
     """
     批量写入静态资源 URL，写入后触发 PASSIVE checkpoint
 
     纯 INSERT 不去重，id 统一用 generate_uuid 生成。
-    返回成功状态和实际插入的记录数。
+    返回成功状态、实际插入的记录数与插入行 id 列表（顺序与入参一致）。
     """
     if not urls:
       return _fail(BIZ_DATA_EMPTY, "数据为空", affected_count=0)
 
-    insert_sql = 'INSERT INTO static_data (id, url, type, operator) VALUES (?, ?, ?, ?)'
+    insert_sql = 'INSERT INTO static_data (id, url, type, operator, capture_session_id) VALUES (?, ?, ?, ?, ?)'
     insert_data = []
+    # 插入行 id 列表，顺序与入参一致（调用方按位置回填 key→id 索引）
+    insert_ids: List[str] = []
     for url in urls:
       if not url or not url.strip():
         continue
       static_id = generate_uuid()
-      insert_data.append((static_id, url, 'MITMPROXY', ''))
+      insert_ids.append(static_id)
+      insert_data.append((static_id, url, 'MITMPROXY', '', capture_session_id))
 
     try:
       with self._transaction() as conn:
         conn.executemany(insert_sql, insert_data)
       DB_LOGGER.info(f'MockDB batch_insert_static 写入 {len(insert_data)}/{len(urls)} 条')
-      return _ok(affected_count=len(insert_data))
+      return _ok(affected_count=len(insert_data), ids=insert_ids)
     except Exception as e:
       return _fail(BIZ_DB_ERROR, f"批量插入失败: {str(e)}", affected_count=0)
     finally:
@@ -81,7 +89,7 @@ class StaticDataMixin:
   def get_static_list(self, reverse: bool = False) -> List[StaticData]:
     """查询全部静态资源列表，可按时间正序/倒序排列"""
     order = 'DESC, url DESC' if reverse else 'ASC, url ASC'
-    sql = f'SELECT id, url, type, operator, created_at, updated_at FROM static_data ORDER BY created_at {order}'
+    sql = f'SELECT id, url, type, operator, capture_session_id, created_at, updated_at FROM static_data ORDER BY created_at {order}'
     with self._lock:
       cursor = self._conn.execute(sql)
       rows = cursor.fetchall()
@@ -92,7 +100,8 @@ class StaticDataMixin:
         'url': row[1],
         'type': row[2],
         'operator': row[3],
-        'created_at': row[4],
-        'updated_at': row[5],
+        'capture_session_id': row[4],
+        'created_at': row[5],
+        'updated_at': row[6],
       })
     return result

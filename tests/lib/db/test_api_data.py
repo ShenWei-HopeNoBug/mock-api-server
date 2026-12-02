@@ -129,7 +129,7 @@ def test_v6_migration_from_v5(tmp_work_dir, tmp_path):
 
   try:
     db = MockDBCache.get(tmp_work_dir)
-    assert db._conn.execute('PRAGMA user_version').fetchone()[0] == 6
+    assert db._conn.execute('PRAGMA user_version').fetchone()[0] == 7
     cols = {r[1] for r in db._conn.execute('PRAGMA table_info(api_data)').fetchall()}
     assert 'group_id' in cols
     tables = {r[0] for r in db._conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
@@ -142,17 +142,103 @@ def test_v6_migration_from_v5(tmp_work_dir, tmp_path):
 
 
 def test_v6_schema_fresh_db(tmp_work_dir):
-  # 新库直接按 v6.sql 建表：group_id 列与 test_group 表随建表即有
+  # 新库直接按最新 schema 建表：group_id / capture_session_id 列与 test_group 表随建表即有
   from lib.db import MockDBCache
 
   try:
     db = MockDBCache.get(tmp_work_dir)
-    assert db._conn.execute('PRAGMA user_version').fetchone()[0] == 6
+    assert db._conn.execute('PRAGMA user_version').fetchone()[0] == 7
     cols = {r[1] for r in db._conn.execute('PRAGMA table_info(api_data)').fetchall()}
     assert 'group_id' in cols
+    assert 'capture_session_id' in cols
     # 幂等：关闭后重开同一路径，重复迁移不应报错
     MockDBCache.close_all()
     db = MockDBCache.get(tmp_work_dir)
-    assert db._conn.execute('PRAGMA user_version').fetchone()[0] == 6
+    assert db._conn.execute('PRAGMA user_version').fetchone()[0] == 7
   finally:
     MockDBCache.close_all()
+
+
+def test_v7_migration_from_v6(tmp_work_dir, tmp_path):
+  # v6 存量库升级到 v7：api_data / static_data capture_session_id 列补齐，存量行默认 ''
+  import sqlite3
+  from importlib.resources import read_text
+
+  from lib.db import MockDBCache
+
+  db_path = tmp_path / 'data' / 'mock.db'
+  conn = sqlite3.connect(str(db_path))
+  conn.executescript(read_text('schema', 'v6.sql'))
+  conn.execute('INSERT INTO api_data (id, url) VALUES (?, ?)', ('a1', '/old'))
+  conn.execute("INSERT INTO static_data (id, url) VALUES (?, ?)", ('s1', 'https://a.com/x.js'))
+  conn.execute('PRAGMA user_version = 6')
+  conn.commit()  # 默认非 autocommit，必须提交落盘才算「v6 存量库」
+  conn.close()
+
+  try:
+    db = MockDBCache.get(tmp_work_dir)
+    assert db._conn.execute('PRAGMA user_version').fetchone()[0] == 7
+    api_cols = {r[1] for r in db._conn.execute('PRAGMA table_info(api_data)').fetchall()}
+    static_cols = {r[1] for r in db._conn.execute('PRAGMA table_info(static_data)').fetchall()}
+    assert 'capture_session_id' in api_cols
+    assert 'capture_session_id' in static_cols
+    # 存量行默认空串 = 前会话追踪时代
+    assert db.get_api_detail('a1')['capture_session_id'] == ''
+    assert db.get_static_list()[0]['capture_session_id'] == ''
+  finally:
+    MockDBCache.close_all()
+
+
+def test_batch_insert_returns_ids_in_order(mock_db):
+  r = mock_db.batch_insert_api([_api(url='/a'), _api(url='/b'), _api(url='/c')])
+  assert r['status_code'] == BIZ_SUCCESS
+  assert len(r['ids']) == 3
+  rows = mock_db.get_api_list(ApiQuery())
+  assert [row['id'] for row in rows] == r['ids']
+
+
+def test_capture_session_id_roundtrip(mock_db):
+  r = mock_db.insert_api(_api(url='/cap', capture_session_id='capture-x-1'))
+  detail = mock_db.get_api_detail(r['id'])
+  assert detail['capture_session_id'] == 'capture-x-1'
+  row = mock_db.get_api_list(ApiQuery())[0]
+  assert row['capture_session_id'] == 'capture-x-1'
+
+
+def test_capture_session_id_filter_and_batch_delete(mock_db):
+  mock_db.insert_api(_api(url='/s1', capture_session_id='sess-a'))
+  mock_db.insert_api(_api(url='/s2', capture_session_id='sess-a'))
+  mock_db.insert_api(_api(url='/other', capture_session_id='sess-b'))
+  mock_db.insert_api(_api(url='/none'))
+
+  rows = mock_db.get_api_list(ApiQuery(capture_session_id='sess-a'))
+  assert {r['url'] for r in rows} == {'/s1', '/s2'}
+  # 按会话清理：batch_delete_api 直接复用过滤条件
+  mock_db.batch_delete_api(ApiQuery(capture_session_id='sess-a'))
+  assert {r['url'] for r in mock_db.get_api_list(ApiQuery())} == {'/other', '/none'}
+
+
+def test_update_preserves_capture_session_id(mock_db):
+  # capture_session_id 创建后不可变：update 传入也不生效（同 type/group_id 规制）
+  r = mock_db.insert_api(_api(url='/cap', capture_session_id='sess-a'))
+  r2 = mock_db.update_api(ApiRecord(id=r['id'], url='/cap2', capture_session_id='sess-b'))
+  assert r2['status_code'] == BIZ_SUCCESS
+  d = mock_db.get_api_detail(r['id'])
+  assert d['url'] == '/cap2'
+  assert d['capture_session_id'] == 'sess-a'
+
+
+def test_batch_update_api_response(mock_db):
+  r = mock_db.batch_insert_api([_api(url='/a'), _api(url='/b')])
+  ids = r['ids']
+  result = mock_db.batch_update_api_response([
+    {'id': ids[0], 'response': '{"v": 9}'},
+    {'id': 'ghost-id', 'response': '{}'},
+  ])
+  assert result['status_code'] == BIZ_SUCCESS
+  assert result['affected_count'] == 1
+  assert result['missing_ids'] == ['ghost-id']
+  # 只写 response：其余字段不动
+  d = mock_db.get_api_detail(ids[0])
+  assert d['response'] == '{"v": 9}'
+  assert d['url'] == '/a'

@@ -94,7 +94,8 @@ WORK_FILE_DICT = {
     "path": MITMPROXY_CONFIG_PATH,
     "default": {
       "include_path": ["www.baidu.com"],
-      "static_include_path": []
+      "static_include_path": [],
+      "flush_batch_size": 20
     }
   },
   # ---------------------------------------------------

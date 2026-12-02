@@ -8,6 +8,7 @@ from app_types.db_types import (
   ApiDataDetail,
   ApiQuery,
   ApiRecord,
+  ApiResponseUpdate,
   BatchOperationResult,
   OperationResult,
   OperationResultWithOptionalId,
@@ -91,6 +92,11 @@ class ApiDataMixin:
       if not self._column_exists('api_data', 'group_id'):
         self._conn.execute("ALTER TABLE api_data ADD COLUMN group_id TEXT NOT NULL DEFAULT ''")
       DB_LOGGER.info('ApiDataMixin schema 迁移: v5 → v6, api_data 新增 group_id 字段')
+    if from_version < 7 <= to_version:
+      # v6 → v7: api_data 新增 capture_session_id 字段（抓包会话溯源，仅抓包写入行有值，创建后不可变）
+      if not self._column_exists('api_data', 'capture_session_id'):
+        self._conn.execute("ALTER TABLE api_data ADD COLUMN capture_session_id TEXT NOT NULL DEFAULT ''")
+      DB_LOGGER.info('ApiDataMixin schema 迁移: v6 → v7, api_data 新增 capture_session_id 字段')
 
   # 新增插入（纯 INSERT，不去重），返回是否成功
   @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, "插入失败", id=None))
@@ -116,10 +122,11 @@ class ApiDataMixin:
     try:
       with self._transaction() as conn:
         conn.execute(
-          'INSERT INTO api_data (id, type, url, method, params, response, response_variant_ids, enabled, timeout, request_content_type, operator, group_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO api_data (id, type, url, method, params, response, response_variant_ids, enabled, timeout, request_content_type, operator, group_id, capture_session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           (api_id, data['type'], data['url'], data['method'], data['params'], data['response'],
            data['response_variant_ids'], data['enabled'], data.get('timeout', 0),
-           data.get('request_content_type', 'NONE'), data.get('operator', ''), data.get('group_id', '')),
+           data.get('request_content_type', 'NONE'), data.get('operator', ''), data.get('group_id', ''),
+           data.get('capture_session_id', '')),
         )
       return _ok(id=api_id)
     except Exception as e:
@@ -139,8 +146,10 @@ class ApiDataMixin:
     if not records:
       return _fail(BIZ_DATA_EMPTY, "数据为空", affected_count=0)
 
-    insert_sql = 'INSERT INTO api_data (id, type, url, method, params, response, response_variant_ids, enabled, timeout, request_content_type, operator, group_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    insert_sql = 'INSERT INTO api_data (id, type, url, method, params, response, response_variant_ids, enabled, timeout, request_content_type, operator, group_id, capture_session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     insert_data = []
+    # 插入行 id 列表，顺序与入参 records 一致（调用方按位置回填 key→id 索引）
+    insert_ids: List[str] = []
     for r in records:
       api_id = generate_uuid()
       data = {**DATABASE.API_INSERT_DEFAULTS, **r}
@@ -156,16 +165,18 @@ class ApiDataMixin:
       # GET 请求固定 request_content_type 为 NONE
       if data['method'] == 'GET':
         data['request_content_type'] = 'NONE'
+      insert_ids.append(api_id)
       insert_data.append(
         (api_id, data['type'], data['url'], data['method'], data['params'], data['response'],
          data['response_variant_ids'], data['enabled'], data.get('timeout', 0),
-         data.get('request_content_type', 'NONE'), data.get('operator', ''), data.get('group_id', '')))
+         data.get('request_content_type', 'NONE'), data.get('operator', ''), data.get('group_id', ''),
+         data.get('capture_session_id', '')))
 
     try:
       with self._transaction() as conn:
         conn.executemany(insert_sql, insert_data)
       DB_LOGGER.info(f'MockDB batch_insert_api 写入 {len(records)} 条')
-      return _ok(affected_count=len(insert_data))
+      return _ok(affected_count=len(insert_data), ids=insert_ids)
     except Exception as e:
       return _fail(BIZ_DB_ERROR, f"批量插入失败: {str(e)}", affected_count=0)
     finally:
@@ -173,6 +184,48 @@ class ApiDataMixin:
         self._wal_checkpoint_passive()
       except Exception as e:
         DB_LOGGER.error(f'MockDB batch_insert_api checkpoint 失败: {e}')
+
+  # 批量更新 api_data 行的 response（micro-batch 同 key 重复命中覆盖写），返回未命中 id 列表
+  @_ensure_open(
+    default=_fail(BIZ_UNKNOWN_ERROR, "批量更新失败", affected_count=0))
+  def batch_update_api_response(self, updates: List[ApiResponseUpdate]) -> BatchOperationResult:
+    """
+    按 id 批量更新 response + updated_at，其余字段一律不动
+
+    抓包去重 key 由 url/method/params/content_type 组成，同 key 重复命中唯一变量是
+    响应体，故只写 response；enabled/timeout/operator/变体绑定等用户配置不受影响，
+    capture_session_id 作为创建属性保持不变。
+    返回 missing_ids：目标行已被外部删除（如用户在抓包中删行）的 id 列表，
+    供调用方做死信标记。
+    """
+    if not updates:
+      return _fail(BIZ_DATA_EMPTY, "数据为空", affected_count=0)
+
+    update_sql = "UPDATE api_data SET response=?, updated_at=strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime') WHERE id=?"
+    update_data = [(u['response'], u['id']) for u in updates]
+    update_ids = [u['id'] for u in updates]
+
+    try:
+      with self._transaction() as conn:
+        conn.executemany(update_sql, update_data)
+        # 差集求未命中 id：executemany 无法逐条取 rowcount，统一回查存在性
+        placeholders = ','.join('?' * len(update_ids))
+        existing_ids = {
+          row[0]
+          for row in conn.execute(
+            f'SELECT id FROM api_data WHERE id IN ({placeholders})', update_ids).fetchall()
+        }
+      missing_ids = [uid for uid in update_ids if uid not in existing_ids]
+      hit_count = len(update_ids) - len(missing_ids)
+      DB_LOGGER.info(f'MockDB batch_update_api_response 更新 {hit_count} 条，未命中 {len(missing_ids)} 条')
+      return _ok(affected_count=hit_count, missing_ids=missing_ids)
+    except Exception as e:
+      return _fail(BIZ_DB_ERROR, f"批量更新失败: {str(e)}", affected_count=0)
+    finally:
+      try:
+        self._wal_checkpoint_passive()
+      except Exception as e:
+        DB_LOGGER.error(f'MockDB batch_update_api_response checkpoint 失败: {e}')
 
   # 查询 api 数据列表
   @_ensure_open(default=[])
@@ -188,7 +241,7 @@ class ApiDataMixin:
     order = 'DESC, id DESC' if reverse else 'ASC, id ASC'
     where_sql, sql_params = self._build_api_where(query)
     order_sql = 'ORDER BY created_at {}'.format(order)
-    sql = 'SELECT id, type, url, method, params, response, response_variant_ids, enabled, timeout, request_content_type, operator, group_id, created_at, updated_at FROM api_data{} {}'.format(
+    sql = 'SELECT id, type, url, method, params, response, response_variant_ids, enabled, timeout, request_content_type, operator, group_id, capture_session_id, created_at, updated_at FROM api_data{} {}'.format(
       where_sql, order_sql)
 
     with self._lock:
@@ -209,8 +262,9 @@ class ApiDataMixin:
         'request_content_type': row[9],
         'operator': row[10],
         'group_id': row[11],
-        'created_at': row[12],
-        'updated_at': row[13],
+        'capture_session_id': row[12],
+        'created_at': row[13],
+        'updated_at': row[14],
       })
     return result
 
@@ -230,6 +284,7 @@ class ApiDataMixin:
     create_end_time = query.get('create_end_time')
     operator = query.get('operator')
     group_id = query.get('group_id')
+    capture_session_id = query.get('capture_session_id')
     if api_type is not None:
       where_clauses.append('type = ?')
       sql_params.append(api_type)
@@ -267,6 +322,9 @@ class ApiDataMixin:
     if group_id:
       where_clauses.append('group_id = ?')
       sql_params.append(group_id)
+    if capture_session_id:
+      where_clauses.append('capture_session_id = ?')
+      sql_params.append(capture_session_id)
     where_sql = (' WHERE ' + ' AND '.join(where_clauses)) if where_clauses else ''
     return where_sql, sql_params
 
@@ -285,7 +343,7 @@ class ApiDataMixin:
 
     where_sql, sql_params = self._build_api_where(query)
     order_sql = 'ORDER BY created_at {}'.format(order)
-    sql = 'SELECT id, type, url, method, params, response, response_variant_ids, enabled, timeout, request_content_type, operator, group_id, created_at, updated_at FROM api_data{} {} LIMIT ? OFFSET ?'.format(
+    sql = 'SELECT id, type, url, method, params, response, response_variant_ids, enabled, timeout, request_content_type, operator, group_id, capture_session_id, created_at, updated_at FROM api_data{} {} LIMIT ? OFFSET ?'.format(
       where_sql, order_sql)
     sql_params.extend([page_size, offset])
 
@@ -307,8 +365,9 @@ class ApiDataMixin:
         'request_content_type': row[9],
         'operator': row[10],
         'group_id': row[11],
-        'created_at': row[12],
-        'updated_at': row[13],
+        'capture_session_id': row[12],
+        'created_at': row[13],
+        'updated_at': row[14],
       })
     return result
 
@@ -329,7 +388,7 @@ class ApiDataMixin:
       return None
     with self._lock:
       row = self._conn.execute(
-        'SELECT id, type, url, method, params, response, response_variant_ids, enabled, timeout, request_content_type, operator, group_id, created_at, updated_at FROM api_data WHERE id=?',
+        'SELECT id, type, url, method, params, response, response_variant_ids, enabled, timeout, request_content_type, operator, group_id, capture_session_id, created_at, updated_at FROM api_data WHERE id=?',
         (api_id,),
       ).fetchone()
     if row is None:
@@ -352,8 +411,9 @@ class ApiDataMixin:
       'request_content_type': row[9],
       'operator': row[10],
       'group_id': row[11],
-      'created_at': row[12],
-      'updated_at': row[13],
+      'capture_session_id': row[12],
+      'created_at': row[13],
+      'updated_at': row[14],
     }
 
     return result
@@ -383,7 +443,8 @@ class ApiDataMixin:
     try:
       with self._transaction() as conn:
         # 2. 字段级合并：record 中非空字段覆盖旧值，id 仅作 WHERE 条件不参与合并
-        #    type 为创建来源类型、group_id 为测试组归属，均创建后不可变更，同样排除不参与合并
+        #    type 为创建来源类型、group_id 为测试组归属、capture_session_id 为抓包会话归属，
+        #    均创建后不可变更，同样排除不参与合并
         old = {
           'type': row[0],
           'url': row[1],
@@ -396,7 +457,7 @@ class ApiDataMixin:
           'request_content_type': row[8],
           'operator': row[9],
         }
-        merged = {**old, **{k: v for k, v in record.items() if k not in ('id', 'type', 'group_id') and v is not None}}
+        merged = {**old, **{k: v for k, v in record.items() if k not in ('id', 'type', 'group_id', 'capture_session_id') and v is not None}}
         merged['params'] = JsonFormat.format_json_string(merged['params'])
         merged['response_variant_ids'] = _normalize_response_variant_ids(merged.get('response_variant_ids'))
         merged['enabled'] = _normalize_enabled(merged.get('enabled'))

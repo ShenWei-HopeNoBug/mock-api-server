@@ -16,6 +16,7 @@ API_INSERT_DEFAULTS = {
   'request_content_type': 'NONE',
   'operator': '',
   'group_id': '',
+  'capture_session_id': '',
 }
 
 # ---------------------------------------------------

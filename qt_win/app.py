@@ -45,7 +45,11 @@ from lib.logger_lib import APP_LOGGER, get_log_queue, shutdown_logging
 from lib.pet_lib import ensure_pet_model_config, load_pet_model_config
 from lib.server_lib import server_process_start
 from lib.system_lib import HISTORY_CONFIG_MANAGER
-from lib.utils_lib import is_local_port_occupied, is_local_server_running
+from lib.utils_lib import (
+  generate_capture_session_id,
+  is_local_port_occupied,
+  is_local_server_running,
+)
 from lib.work_file_lib import check_work_files, create_work_files
 from module.asyncio_mitmproxy_server import start_mitmproxy
 from module.mcp_server import start_mcp_server
@@ -156,6 +160,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.mitmproxy_stop_event: Optional[EventType] = None
     # mitmproxy 就绪信号 Event（跨进程，子进程 running 钩子触发）
     self.mitmproxy_ready_event: Optional[EventType] = None
+    # 当前抓包会话 id（启动抓包时铸造，停止/终止后置空）
+    self.mitmproxy_session_id: Optional[str] = None
     # 退出蒙层
     self._exit_overlay: Optional[QFrame] = None
     self._exit_tip_label: Optional[QLabel] = None
@@ -588,6 +594,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.mitmproxy_process = None
     self.mitmproxy_stop_event = None
     self.mitmproxy_ready_event = None
+    self.mitmproxy_session_id = None
 
   # 启动抓包服务
   @create_thread
@@ -617,12 +624,14 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       self.mitmproxy_server_status_signal.emit('READY')
       return
 
-    # 抓包服务启动配置
+    # 抓包服务启动配置（session_id 父进程铸造：便于父侧日志/后续 UI 溯源引用）
+    self.mitmproxy_session_id = generate_capture_session_id()
     mitmproxy_config: MitmproxyRunConfig = {
       "host": "0.0.0.0",
       "port": self.catch_server_port,
       "work_dir": self.work_dir,
       "mitmproxy_log": app_env.MITMPROXY_LOG,
+      "session_id": self.mitmproxy_session_id,
     }
 
     # 创建跨进程停止信号 Event
@@ -684,6 +693,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.mitmproxy_process = None
     self.mitmproxy_stop_event = None
     self.mitmproxy_ready_event = None
+    self.mitmproxy_session_id = None
     self.mitmproxy_server_status_signal.emit('READY')
 
   # 停止抓包服务
