@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
-from enum import Enum
-from typing import Dict, List, Optional, Protocol, Union
+from typing import Dict, List, Optional
 
 from mitmproxy import http
 
 from app_types.db_types import ApiRecord
 from app_types.mitmproxy_types import (
+  CaptureConsumer,
+  CapturePhase,
+  IncludePath,
   ResponseCacheDict,
   StaticCacheDict,
   StaticRecord,
@@ -20,18 +22,6 @@ from lib.utils_lib import (
   is_file_request,
   is_url_match,
 )
-
-
-# 抓包事件阶段：标记 flow 事件来自哪个 mitmproxy 钩子
-class CapturePhase(Enum):
-  REQUEST = 'request'
-  RESPONSE = 'response'
-
-
-# 抓包事件消费者协议：handle 消费 flow 事件，flush 收尾入库
-class CaptureConsumer(Protocol):
-  def handle(self, phase: CapturePhase, flow: http.HTTPFlow) -> None: ...
-  def flush(self) -> None: ...
 
 
 # flow 事件顺序派发器：逐消费者调用，单消费者异常隔离不拖死事件源
@@ -58,10 +48,10 @@ class FlowDispatcher:
 
 # API 抓包记录消费者：订阅 RESPONSE 事件，过滤命中后内存攒批，flush 统一入库
 class ApiRecordConsumer:
-  def __init__(self, mock_db: MockDB, include_path: Union[str, List[str]] = '') -> None:
+  def __init__(self, mock_db: MockDB, include_path: IncludePath = '') -> None:
     self.mock_db: MockDB = mock_db
     # 抓包包含的 path（正则字符串或正则字符串列表）
-    self.include_path: Union[str, List[str]] = include_path
+    self.include_path: IncludePath = include_path
     # 抓包缓存数据 dict
     # 结构: {search_key: {md5_key: ApiRecord, ...}, ...}
     self.response_cache_dict: ResponseCacheDict = {}

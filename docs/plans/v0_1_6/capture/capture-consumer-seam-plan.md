@@ -563,4 +563,9 @@ def api_consumer(tmp_work_dir):
 
 ## 方案修正
 
-（无）
+### 2026-12-02 —— 类型定义抽离至 `app_types`
+
+- 修正点：`CapturePhase`（Enum）、`CaptureConsumer`（Protocol）由 `module/capture_consumers.py` 抽离至 `app_types/mitmproxy_types.py`，并新增 `IncludePath = Union[str, List[str]]` 别名供 `MitmproxyConfig.include_path`、壳成员、`ApiRecordConsumer` 构造参三处复用；修订 §3.8「不新增 app_types 文件」的决定——按「类型按业务域分文件」约定归置既有抓包域文件，未新建 `capture_types.py`；
+- 依赖处理：`mitmproxy.http` 仅 `TYPE_CHECKING` 守卫引入 + 字符串前向引用，避免 `qt_win` 侧经 `MitmproxyRunConfig` 间接把 mitmproxy 重依赖拖进 GUI 进程 import 链；
+- `FlowDispatcher` 与两消费者属行为体非类型定义，留 `module/` 不动；调用点与测试 import 同步重指；
+- 验证：`ruff check .` 归零、`pytest` 217 passed / 1 skipped（行为零变化，纯类型归置）。

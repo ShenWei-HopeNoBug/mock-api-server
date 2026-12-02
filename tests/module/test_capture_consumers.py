@@ -4,9 +4,9 @@ import json
 import pytest
 
 from app_types.db_types import ApiQuery
+from app_types.mitmproxy_types import CapturePhase
 from module.capture_consumers import (
   ApiRecordConsumer,
-  CapturePhase,
   FlowDispatcher,
   StaticAssetConsumer,
 )

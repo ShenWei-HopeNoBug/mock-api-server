@@ -2,12 +2,17 @@
 import json
 import os
 from multiprocessing.synchronize import Event as EventType
-from typing import List, Optional, Union
+from typing import List, Optional
 
 from mitmproxy import http
 from mitmproxy.tools.dump import DumpMaster
 
-from app_types.mitmproxy_types import MitmproxyConfig
+from app_types.mitmproxy_types import (
+  CaptureConsumer,
+  CapturePhase,
+  IncludePath,
+  MitmproxyConfig,
+)
 from config.work_file import (
   DB_DATA_PATH,
   MITMPROXY_CONFIG_PATH,
@@ -17,8 +22,6 @@ from lib.logger_lib import CATCH_LOGGER
 from lib.work_file_lib import create_work_files
 from module.capture_consumers import (
   ApiRecordConsumer,
-  CaptureConsumer,
-  CapturePhase,
   FlowDispatcher,
   StaticAssetConsumer,
 )
@@ -47,7 +50,7 @@ class RequestRecorder:
     # 抓包结束标记
     self.mitmproxy_stop_signal: bool = False
     # 抓包包含的 path（正则字符串或正则字符串列表）
-    self.include_path: Union[str, List[str]] = ''
+    self.include_path: IncludePath = ''
     # 静态资源包含的 path（正则字符串列表）
     self.static_include_path: List[str] = []
     # flow 事件派发器（init 装配消费者）
