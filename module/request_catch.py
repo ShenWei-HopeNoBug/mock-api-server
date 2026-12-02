@@ -56,7 +56,9 @@ class RequestRecorder:
     self.include_path: IncludePath = ''
     # 静态资源包含的 path（正则字符串列表）
     self.static_include_path: List[str] = []
-    # 攒批入库阈值（mitmproxy_config.json flush_batch_size，缺失/非法回落默认值）
+    # 边抓边存开关（mitmproxy_config.json incremental_save，默认关 = 旧语义 done() 一次入库）
+    self.incremental_save: bool = False
+    # 攒批入库阈值（mitmproxy_config.json flush_batch_size，仅开关开时生效，缺失/非法回落默认值）
     self.flush_batch_size: int = DEFAULT_FLUSH_BATCH_SIZE
     # 抓包会话 id（父进程铸造传入；缺省在 init 自铸兜底）
     self.session_id: str = session_id
@@ -76,18 +78,21 @@ class RequestRecorder:
     # session_id 缺省自铸兜底（测试/直跑路径无父进程注入）
     if not self.session_id:
       self.session_id = generate_capture_session_id()
-    CATCH_LOGGER.info('抓包会话开始：session_id={}'.format(self.session_id))
+    CATCH_LOGGER.info('抓包会话开始：session_id={}（增量入库：{}，阈值 {}）'.format(
+      self.session_id, '开' if self.incremental_save else '关', self.flush_batch_size))
     # 装配消费者：注册序即派发/收尾序（先 API 后静态，保持原 done() 顺序）
     consumers: List[CaptureConsumer] = [
       ApiRecordConsumer(
         mock_db=self.mock_db,
         include_path=self.include_path,
+        incremental_save=self.incremental_save,
         flush_batch_size=self.flush_batch_size,
         session_id=self.session_id,
       ),
       StaticAssetConsumer(
         mock_db=self.mock_db,
         static_include_path=self.static_include_path,
+        incremental_save=self.incremental_save,
         flush_batch_size=self.flush_batch_size,
         session_id=self.session_id,
       ),
@@ -107,13 +112,20 @@ class RequestRecorder:
       mitmproxy_config: MitmproxyConfig = json.loads(fl.read())
       self.include_path = mitmproxy_config.get('include_path', '')
       self.static_include_path = mitmproxy_config.get('static_include_path', [])
-      # 攒批阈值校验：仅接受正整数（bool 是 int 子类须排除），非法值回落默认
-      raw_batch_size = mitmproxy_config.get('flush_batch_size')
-      if isinstance(raw_batch_size, int) and not isinstance(raw_batch_size, bool) and raw_batch_size > 0:
-        self.flush_batch_size = raw_batch_size
-      elif raw_batch_size is not None:
-        CATCH_LOGGER.warning(
-          'flush_batch_size 配置非法（{}），回落默认值 {}'.format(raw_batch_size, DEFAULT_FLUSH_BATCH_SIZE))
+      # 边抓边存开关：严格 bool 校验，缺失/非法值回落 False + warn（1/'true' 等不蒙混）
+      raw_incremental = mitmproxy_config.get('incremental_save')
+      if isinstance(raw_incremental, bool):
+        self.incremental_save = raw_incremental
+      elif raw_incremental is not None:
+        CATCH_LOGGER.warning('incremental_save 配置非法（{}），回落默认值 False'.format(raw_incremental))
+      # 攒批阈值校验：仅开态读取；仅接受正整数（bool 是 int 子类须排除），非法值回落默认
+      if self.incremental_save:
+        raw_batch_size = mitmproxy_config.get('flush_batch_size')
+        if isinstance(raw_batch_size, int) and not isinstance(raw_batch_size, bool) and raw_batch_size > 0:
+          self.flush_batch_size = raw_batch_size
+        elif raw_batch_size is not None:
+          CATCH_LOGGER.warning(
+            'flush_batch_size 配置非法（{}），回落默认值 {}'.format(raw_batch_size, DEFAULT_FLUSH_BATCH_SIZE))
 
   # 接口请求
   def request(self, flow: http.HTTPFlow) -> None:

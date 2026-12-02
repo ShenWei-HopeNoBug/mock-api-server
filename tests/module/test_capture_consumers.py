@@ -20,12 +20,27 @@ SESSION_ID = 'capture-20261202-120000-ab12'
 
 @pytest.fixture()
 def api_consumer(mock_db):
-  return ApiRecordConsumer(mock_db=mock_db, include_path=[INCLUDE_DOMAIN], session_id=SESSION_ID)
+  return ApiRecordConsumer(
+    mock_db=mock_db, include_path=[INCLUDE_DOMAIN], incremental_save=True, session_id=SESSION_ID)
 
 
 @pytest.fixture()
 def static_consumer(mock_db):
-  return StaticAssetConsumer(mock_db=mock_db, static_include_path=[STATIC_DOMAIN], session_id=SESSION_ID)
+  return StaticAssetConsumer(
+    mock_db=mock_db, static_include_path=[STATIC_DOMAIN], incremental_save=True, session_id=SESSION_ID)
+
+
+@pytest.fixture()
+def api_consumer_off(mock_db):
+  """关态消费者：incremental_save=False = 旧语义（done() 一次入库，无上限/阈值刷写）"""
+  return ApiRecordConsumer(
+    mock_db=mock_db, include_path=[INCLUDE_DOMAIN], incremental_save=False, session_id=SESSION_ID)
+
+
+@pytest.fixture()
+def static_consumer_off(mock_db):
+  return StaticAssetConsumer(
+    mock_db=mock_db, static_include_path=[STATIC_DOMAIN], incremental_save=False, session_id=SESSION_ID)
 
 
 def _cached_records(consumer: ApiRecordConsumer) -> list:
@@ -192,7 +207,8 @@ class TestApiRecordConsumerFlush:
     assert detail['capture_session_id'] == SESSION_ID
 
   def test_batch_threshold_auto_flush(self, mock_db, make_flow):
-    consumer = ApiRecordConsumer(mock_db=mock_db, include_path=[INCLUDE_DOMAIN], flush_batch_size=3)
+    consumer = ApiRecordConsumer(
+      mock_db=mock_db, include_path=[INCLUDE_DOMAIN], incremental_save=True, flush_batch_size=3)
     for i in range(3):
       consumer.handle(CapturePhase.RESPONSE, make_flow(f'https://api.example.com/u{i}?a={i}'))
     # 攒满 3 条自动入库，pending 清空
@@ -235,6 +251,43 @@ class TestApiRecordConsumerFlush:
     assert len(rows) == 2
     u_row = next(r for r in rows if 'u?a=1' in r['url'])
     assert json.loads(u_row['response']) == {'v': 2}
+
+
+class TestApiRecordConsumerIncrementalOff:
+  """incremental_save=False 关态：严格旧语义——全量攒内存、done() 一次入库、无上限无阈值刷写"""
+
+  def test_hits_over_threshold_no_write_until_flush(self, api_consumer_off, mock_db, make_flow):
+    for i in range(5):
+      api_consumer_off.handle(CapturePhase.RESPONSE, make_flow(f'https://api.example.com/u{i}?a={i}'))
+    # 超过默认阈值 20 之前也不写库（阈值门控关态不生效）
+    assert api_consumer_off._pending_size() == 5
+    assert api_consumer_off.key_index == {}
+    assert mock_db.get_api_list(ApiQuery(api_types=['MITMPROXY'])) == []
+
+  def test_done_equivalent_flush_inserts_all(self, api_consumer_off, mock_db, make_flow):
+    for i in range(3):
+      api_consumer_off.handle(CapturePhase.RESPONSE, make_flow(f'https://api.example.com/u{i}?a={i}'))
+    api_consumer_off.flush()
+    rows = mock_db.get_api_list(ApiQuery(api_types=['MITMPROXY']))
+    assert len(rows) == 3
+    assert {r['capture_session_id'] for r in rows} == {SESSION_ID}
+
+  def test_pending_cap_not_applied_when_off(self, api_consumer_off, mock_db, make_flow, monkeypatch):
+    # 关态不设内存保险丝：超过 PENDING_MAX_KEYS 仍全部攒留（严格旧语义）
+    monkeypatch.setattr(consumers_module, 'PENDING_MAX_KEYS', 3)
+    for i in range(5):
+      api_consumer_off.handle(CapturePhase.RESPONSE, make_flow(f'https://api.example.com/u{i}?a={i}'))
+    assert api_consumer_off._pending_size() == 5
+    assert api_consumer_off.dropped_count == 0
+
+  def test_same_key_still_dedups_when_off(self, api_consumer_off, mock_db, make_flow):
+    # pending 覆盖语义与开关无关，同 key 仍去重为一条
+    api_consumer_off.handle(CapturePhase.RESPONSE, make_flow('https://api.example.com/u?a=1', resp_body=b'{"v": 1}'))
+    api_consumer_off.handle(CapturePhase.RESPONSE, make_flow('https://api.example.com/u?a=1', resp_body=b'{"v": 2}'))
+    api_consumer_off.flush()
+    rows = mock_db.get_api_list(ApiQuery(api_types=['MITMPROXY']))
+    assert len(rows) == 1
+    assert json.loads(rows[0]['response']) == {'v': 2}
 
 
 class TestStaticAssetConsumer:
@@ -283,6 +336,14 @@ class TestStaticAssetConsumer:
     mock_db._conn.execute('DELETE FROM static_data WHERE id=?', (row_id,))
     static_consumer.handle(CapturePhase.REQUEST, make_flow('https://static.example.com/a.js'))
     assert static_consumer.pending_static == {}
+
+  def test_off_mode_no_write_until_flush(self, static_consumer_off, mock_db, make_flow):
+    # 关态：阈值刷写不生效，攒到 flush（done() 等价）一次入库
+    for i in range(3):
+      static_consumer_off.handle(CapturePhase.REQUEST, make_flow(f'https://static.example.com/{i}.js'))
+    assert mock_db.get_static_list() == []
+    static_consumer_off.flush()
+    assert len(mock_db.get_static_list()) == 3
 
 
 class _SpyConsumer:

@@ -15,14 +15,15 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QFont, QFontDatabase, QGradient, QIcon,
     QImage, QKeySequence, QLinearGradient, QPainter,
     QPalette, QPixmap, QRadialGradient, QTransform)
-from PySide6.QtWidgets import (QApplication, QDialog, QLayout, QPushButton,
-    QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QLabel,
+    QLayout, QPushButton, QSizePolicy, QSpinBox,
+    QVBoxLayout, QWidget)
 
 class Ui_Dialog(object):
     def setupUi(self, Dialog):
         if not Dialog.objectName():
             Dialog.setObjectName(u"Dialog")
-        Dialog.resize(520, 470)
+        Dialog.resize(520, 520)
         self.verticalLayoutWidget = QWidget(Dialog)
         self.verticalLayoutWidget.setObjectName(u"verticalLayoutWidget")
         self.verticalLayoutWidget.setGeometry(QRect(20, 20, 481, 381))
@@ -31,11 +32,25 @@ class Ui_Dialog(object):
         self.verticalLayout.setObjectName(u"verticalLayout")
         self.verticalLayout.setSizeConstraint(QLayout.SetMaximumSize)
         self.verticalLayout.setContentsMargins(0, 0, 0, 0)
-        self.confirmPushButton = QPushButton(Dialog)
-        self.confirmPushButton.setObjectName(u"confirmPushButton")
-        self.confirmPushButton.setGeometry(QRect(430, 420, 71, 30))
+        self.incrementalSaveCheckBox = QCheckBox(Dialog)
+        self.incrementalSaveCheckBox.setObjectName(u"incrementalSaveCheckBox")
+        self.incrementalSaveCheckBox.setGeometry(QRect(20, 415, 220, 22))
         font = QFont()
         font.setPointSize(10)
+        self.incrementalSaveCheckBox.setFont(font)
+        self.flushBatchSizeLabel = QLabel(Dialog)
+        self.flushBatchSizeLabel.setObjectName(u"flushBatchSizeLabel")
+        self.flushBatchSizeLabel.setGeometry(QRect(250, 415, 70, 22))
+        self.flushBatchSizeLabel.setFont(font)
+        self.flushBatchSizeSpinBox = QSpinBox(Dialog)
+        self.flushBatchSizeSpinBox.setObjectName(u"flushBatchSizeSpinBox")
+        self.flushBatchSizeSpinBox.setGeometry(QRect(325, 415, 80, 24))
+        self.flushBatchSizeSpinBox.setFont(font)
+        self.flushBatchSizeSpinBox.setMinimum(1)
+        self.flushBatchSizeSpinBox.setMaximum(2000)
+        self.confirmPushButton = QPushButton(Dialog)
+        self.confirmPushButton.setObjectName(u"confirmPushButton")
+        self.confirmPushButton.setGeometry(QRect(430, 470, 71, 30))
         self.confirmPushButton.setFont(font)
         self.confirmPushButton.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
@@ -46,6 +61,8 @@ class Ui_Dialog(object):
 
     def retranslateUi(self, Dialog):
         Dialog.setWindowTitle(QCoreApplication.translate("Dialog", u"Dialog", None))
+        self.incrementalSaveCheckBox.setText(QCoreApplication.translate("Dialog", u"\u8fb9\u6293\u8fb9\u5b58\uff08\u5d29\u6e83\u53ea\u4e22\u6700\u540e\u4e00\u6279\uff09", None))
+        self.flushBatchSizeLabel.setText(QCoreApplication.translate("Dialog", u"\u6512\u6279\u9608\u503c\uff1a", None))
         self.confirmPushButton.setText(QCoreApplication.translate("Dialog", u"\u786e\u5b9a", None))
     # retranslateUi
 

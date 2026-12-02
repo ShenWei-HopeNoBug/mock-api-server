@@ -90,6 +90,9 @@ class TestRequestRecorderShell:
   def test_done_flushes_consumers_and_closes_db(self, recorder, tmp_work_dir, make_flow):
     recorder.response(make_flow('https://api.example.com/users?a=1'))
     recorder.request(make_flow('https://static.example.com/app.js'))
+    # 默认配置无 incremental_save → 关态：done() 前 DB 无写入
+    assert recorder.incremental_save is False
+    assert recorder.mock_db.get_api_list(ApiQuery(api_types=['MITMPROXY'])) == []
     recorder.done()
 
     assert _api_consumer(recorder).pending == {}
@@ -130,20 +133,44 @@ class TestRequestRecorderShell:
     finally:
       rec.mock_db.close()
 
-  def test_incremental_rows_visible_before_done(self, recorder, tmp_work_dir, make_flow):
-    # micro-batch：攒批入库的数据在 done() 前即可被同库连接读到
-    consumer = _api_consumer(recorder)
-    consumer.flush_batch_size = 2
-    recorder.response(make_flow('https://api.example.com/u1?a=1'))
-    recorder.response(make_flow('https://api.example.com/u2?a=2'))
-    rows = recorder.mock_db.get_api_list(ApiQuery(api_types=['MITMPROXY']))
-    assert len(rows) == 2
+  def test_incremental_rows_visible_before_done(self, tmp_work_dir, make_flow):
+    # micro-batch 开态：攒批入库的数据在 done() 前即可被同库连接读到
+    _write_config(tmp_work_dir, {
+      'include_path': [INCLUDE_DOMAIN],
+      'static_include_path': [],
+      'incremental_save': True,
+      'flush_batch_size': 2,
+    })
+    rec = RequestRecorder(work_dir=tmp_work_dir)
+    try:
+      rec.response(make_flow('https://api.example.com/u1?a=1'))
+      rec.response(make_flow('https://api.example.com/u2?a=2'))
+      rows = rec.mock_db.get_api_list(ApiQuery(api_types=['MITMPROXY']))
+      assert len(rows) == 2
+    finally:
+      rec.mock_db.close()
+
+  @pytest.mark.parametrize('bad_value', ['true', 'x', 1, 0, {'a': 1}, [True]])
+  def test_incremental_save_invalid_falls_back(self, tmp_work_dir, bad_value):
+    _write_config(tmp_work_dir, {
+      'include_path': [INCLUDE_DOMAIN],
+      'static_include_path': [],
+      'incremental_save': bad_value,
+    })
+    rec = RequestRecorder(work_dir=tmp_work_dir)
+    try:
+      assert rec.incremental_save is False
+      assert _api_consumer(rec).incremental_save is False
+      assert _static_consumer(rec).incremental_save is False
+    finally:
+      rec.mock_db.close()
 
   @pytest.mark.parametrize('bad_value', [0, -5, 'x', 1.5, True])
   def test_flush_batch_size_invalid_falls_back(self, tmp_work_dir, bad_value):
     _write_config(tmp_work_dir, {
       'include_path': [INCLUDE_DOMAIN],
       'static_include_path': [],
+      'incremental_save': True,
       'flush_batch_size': bad_value,
     })
     rec = RequestRecorder(work_dir=tmp_work_dir)
@@ -153,10 +180,26 @@ class TestRequestRecorderShell:
     finally:
       rec.mock_db.close()
 
+  def test_flush_batch_size_ignored_when_incremental_off(self, tmp_work_dir):
+    # 关态：flush_batch_size 不读取不校验，非法值静默回落默认
+    _write_config(tmp_work_dir, {
+      'include_path': [INCLUDE_DOMAIN],
+      'static_include_path': [],
+      'incremental_save': False,
+      'flush_batch_size': 'bad',
+    })
+    rec = RequestRecorder(work_dir=tmp_work_dir)
+    try:
+      assert rec.incremental_save is False
+      assert rec.flush_batch_size == DEFAULT_FLUSH_BATCH_SIZE
+    finally:
+      rec.mock_db.close()
+
   def test_flush_batch_size_custom_value(self, tmp_work_dir):
     _write_config(tmp_work_dir, {
       'include_path': [INCLUDE_DOMAIN],
       'static_include_path': [],
+      'incremental_save': True,
       'flush_batch_size': 7,
     })
     rec = RequestRecorder(work_dir=tmp_work_dir)

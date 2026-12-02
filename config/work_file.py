@@ -95,6 +95,7 @@ WORK_FILE_DICT = {
     "default": {
       "include_path": ["www.baidu.com"],
       "static_include_path": [],
+      "incremental_save": False,
       "flush_batch_size": 20
     }
   },

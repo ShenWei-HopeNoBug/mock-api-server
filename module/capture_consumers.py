@@ -70,13 +70,16 @@ class ApiRecordConsumer:
       self,
       mock_db: MockDB,
       include_path: IncludePath = '',
+      incremental_save: bool = False,
       flush_batch_size: int = DEFAULT_FLUSH_BATCH_SIZE,
       session_id: str = '',
   ) -> None:
     self.mock_db: MockDB = mock_db
     # 抓包包含的 path（正则字符串或正则字符串列表）
     self.include_path: IncludePath = include_path
-    # 攒批入库阈值（pending 内 unique key 数）
+    # 边抓边存开关：关 = 旧语义（handle 只攒 pending，done() 一次入库；dead/上限门控均不生效）
+    self.incremental_save: bool = incremental_save
+    # 攒批入库阈值（pending 内 unique key 数），仅 incremental_save 开时生效
     self.flush_batch_size: int = flush_batch_size
     # 抓包会话 id（父进程铸造，落库到 capture_session_id 列供溯源）
     self.session_id: str = session_id
@@ -151,22 +154,25 @@ class ApiRecordConsumer:
     }
 
     search_key, md5_key = mitmproxy_lib.build_response_cache_keys(record)
-    # 本会话写入行已被外部删除（如用户抓包中删行），尊重删除意图丢弃后续命中
-    if (search_key, md5_key) in self.dead_keys:
-      CATCH_LOGGER.debug('命中已删除数据丢弃：{}'.format(url))
-      return
-    # pending 触顶仅丢新 key：已 pending 的 key 覆盖更新不占名额，照常放行
-    pending_group = self.pending.get(search_key)
-    if self._pending_size() >= PENDING_MAX_KEYS and (pending_group is None or md5_key not in pending_group):
-      self.dropped_count += 1
-      # 节流告警：首次及每满百次丢弃打一次，防刷日志
-      if self.dropped_count == 1 or self.dropped_count % 100 == 0:
-        CATCH_LOGGER.warning('抓包缓冲已达上限 {}，丢弃新接口数据（累计丢弃 {}）'.format(PENDING_MAX_KEYS, self.dropped_count))
-      return
+    # 增量入库门控（关态 = 旧语义：dead/上限/阈值刷写均不生效，全量攒到 done() 一次入库）
+    if self.incremental_save:
+      # 本会话写入行已被外部删除（如用户抓包中删行），尊重删除意图丢弃后续命中
+      if (search_key, md5_key) in self.dead_keys:
+        CATCH_LOGGER.debug('命中已删除数据丢弃：{}'.format(url))
+        return
+      # pending 触顶仅丢新 key：已 pending 的 key 覆盖更新不占名额，照常放行
+      pending_group = self.pending.get(search_key)
+      if self._pending_size() >= PENDING_MAX_KEYS and (pending_group is None or md5_key not in pending_group):
+        self.dropped_count += 1
+        # 节流告警：首次及每满百次丢弃打一次，防刷日志
+        if self.dropped_count == 1 or self.dropped_count % 100 == 0:
+          CATCH_LOGGER.warning(
+            '抓包缓冲已达上限 {}，丢弃新接口数据（累计丢弃 {}）'.format(PENDING_MAX_KEYS, self.dropped_count))
+        return
 
     mitmproxy_lib.save_response_to_cache(record, self.pending)
     # 攒满阈值触发入库；flush 与 done() 共用本方法，全部在事件循环上同步执行
-    if self._pending_size() >= self.flush_batch_size:
+    if self.incremental_save and self._pending_size() >= self.flush_batch_size:
       self.flush()
 
   # 冲刷 pending 入库：新 key INSERT、老 key UPDATE（仅存 response）；失败整体保留待下轮重试
@@ -256,13 +262,16 @@ class StaticAssetConsumer:
       self,
       mock_db: MockDB,
       static_include_path: Optional[List[str]] = None,
+      incremental_save: bool = False,
       flush_batch_size: int = DEFAULT_FLUSH_BATCH_SIZE,
       session_id: str = '',
   ) -> None:
     self.mock_db: MockDB = mock_db
     # 静态资源包含的 path（正则字符串列表）
     self.static_include_path: List[str] = static_include_path or []
-    # 攒批入库阈值（pending 内 unique key 数）
+    # 边抓边存开关：关 = 旧语义（handle 只攒 pending，done() 一次入库）
+    self.incremental_save: bool = incremental_save
+    # 攒批入库阈值（pending 内 unique key 数），仅 incremental_save 开时生效
     self.flush_batch_size: int = flush_batch_size
     # 抓包会话 id（父进程铸造，落库到 capture_session_id 列供溯源）
     self.session_id: str = session_id
@@ -299,8 +308,8 @@ class StaticAssetConsumer:
       "capture_session_id": self.session_id,
     }
     mitmproxy_lib.save_static_to_cache(record, self.pending_static)
-    # 攒满阈值触发入库；flush 与 done() 共用本方法
-    if len(self.pending_static) >= self.flush_batch_size:
+    # 攒满阈值触发入库；flush 与 done() 共用本方法（关态攒到 done() 一次入库）
+    if self.incremental_save and len(self.pending_static) >= self.flush_batch_size:
       self.flush()
 
   # 冲刷 pending 入库：全量 INSERT 并回填 static_index；失败整体保留待下轮重试

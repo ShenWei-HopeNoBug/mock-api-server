@@ -297,6 +297,15 @@ self.static_index: StaticIndexDict = {}
 - **验证**：`ruff check .` 归零；`pytest` 244 过 1 跳过全绿
 - **遗留**：真机冒烟（§14 步骤 6）待执行
 
+### 2026-01-21 `incremental_save` 开关实施完成（§17 修正条目落地）
+
+- **类型/模板**：`mitmproxy_types.py` `MitmproxyConfig` + `incremental_save`；`work_file.py` 模板 default + `false`
+- **消费者**：两消费者 `incremental_save` 构造参；`handle()` 内 dead 检查/2000 上限/阈值 flush 均包 `if self.incremental_save:` 门控；`flush()` 本体零改动
+- **壳层**：`request_catch.py` `incremental_save` 成员 + 严格 `isinstance(bool)` 校验（非法回落 `False` + warn）；`flush_batch_size` 校验挪进开态块（关态不读不校验）；会话开始日志补模式位
+- **UI**：`win_ui.ui` 弹窗加高 470→520 + 新增 `incrementalSaveCheckBox`/`flushBatchSizeLabel`/`flushBatchSizeSpinBox`（1~2000）；`pyside6-uic` 重生成 `win_ui.py`；`mitmproxy_config_dialog.py` 回填 + confirm 写回
+- **测试**：`test_capture_consumers.py` 既有用例显式 `incremental_save=True` + 新增关态用例组（>阈值不写库/上限不生效/done() 全量入库/关态静态对称）；`test_request_catch.py` + 回落矩阵/关态静默忽略阈值/关态端到端
+- **验证**：`ruff check .` 归零；`pytest` 264 过 1 跳过全绿
+
 ## 17. 方案修正
 
 > 增量追加，不改正文。

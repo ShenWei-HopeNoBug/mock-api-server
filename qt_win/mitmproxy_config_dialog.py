@@ -50,6 +50,14 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     include_path = self.mitmproxy_config_manager.get_list(key='include_path')
     static_include_path = self.mitmproxy_config_manager.get_list(key='static_include_path')
 
+    # 边抓边存开关与攒批阈值回填（缺失/非法值回落默认：关 / 20）
+    incremental_save = self.mitmproxy_config_manager.get(key='incremental_save')
+    self.incrementalSaveCheckBox.setChecked(incremental_save is True)
+    flush_batch_size = self.mitmproxy_config_manager.get(key='flush_batch_size')
+    if not isinstance(flush_batch_size, int) or isinstance(flush_batch_size, bool) or flush_batch_size <= 0:
+      flush_batch_size = 20
+    self.flushBatchSizeSpinBox.setValue(flush_batch_size)
+
     # http_path 编辑模组
     http_path_edit_weight = ListEditModule(
       self,
@@ -87,5 +95,13 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.mitmproxy_config_manager.set(
       key='static_include_path',
       value=self.static_path_edit_weight.get_list(),
+    )
+    self.mitmproxy_config_manager.set(
+      key='incremental_save',
+      value=self.incrementalSaveCheckBox.isChecked(),
+    )
+    self.mitmproxy_config_manager.set(
+      key='flush_batch_size',
+      value=self.flushBatchSizeSpinBox.value(),
     )
     self.close()

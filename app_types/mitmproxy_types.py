@@ -35,7 +35,8 @@ class MitmproxyConfig(TypedDict, total=False):
   """
   include_path: IncludePath  # 抓包链接要包含的文本内容（正则字符串或正则字符串列表）
   static_include_path: List[str]  # 抓包静态资源链接要包含的文本内容（正则字符串列表）
-  flush_batch_size: int  # 攒批入库阈值（pending 内 unique key 数），缺失/非法时回落默认值
+  incremental_save: bool  # 边抓边存开关，默认 false（关 = 旧语义：done() 一次性入库）
+  flush_batch_size: int  # 攒批入库阈值（pending 内 unique key 数），仅 incremental_save 开时生效，缺失/非法时回落默认值
 
 
 class MitmproxyRunConfig(TypedDict, total=False):
