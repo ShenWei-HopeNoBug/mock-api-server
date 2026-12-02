@@ -301,4 +301,52 @@ self.static_index: StaticIndexDict = {}
 
 > 增量追加，不改正文。
 
-（暂无）
+### 2026-01-21 增补：`incremental_save` 总开关（默认关 = 严格旧语义）+ 配置弹窗补控件
+
+**动机**：micro-batch 是行为变更，为稳定性起见给一条回到旧语义的开关退路；同时 `flush_batch_size` 此前仅 config 文件可配、无 UI 入口，一并补齐。
+
+#### 决策定稿
+
+| 项 | 结论 |
+|---|---|
+| 开关 | `incremental_save: bool`，默认 `false`；存量配置无此键 → 关 → 零行为变化 |
+| 关态 2000 上限 | **不生效**（关 = 从前，不设保险丝；dead 检查亦跳过） |
+| `flush_batch_size` | 仅开态读取校验；关态不读不校验不打 warn |
+| `capture_session_id` | **两态都落列**——溯源能力与开关正交 |
+| UI | `MitmproxyConfigDialog` 加「边抓边存」QCheckBox +「攒批阈值」QSpinBox |
+
+#### 关态等价性论证
+
+不新写旧路径，只跳门控：`handle()` 命中后 `save_response_to_cache(record, pending)` 与旧版逐点等价；`done()` → `flush_all()` → `flush()` 时 pending 全量、`key_index` 空 → 全部走 INSERT 分组一把 `batch_insert_api`，语义与旧版 `done()` 一次性入库完全一致。dead_keys/2000 上限在关态本就不可达（没有任何东西先落库），门控仅为语义显式。
+
+#### 改动点
+
+| 文件 | 改动 |
+|---|---|
+| `app_types/mitmproxy_types.py` | `MitmproxyConfig` + `incremental_save: bool` |
+| `config/work_file.py` | 配置模板 default + `"incremental_save": false` |
+| `module/capture_consumers.py` | 两消费者 `__init__` + `incremental_save: bool = False`；`handle()` 内 dead/上限/阈值 flush 包 `if self.incremental_save:` 门控；`flush()` 本体零改动（done() 两态共用） |
+| `module/request_catch.py` | `incremental_save` 成员 + `load_mitmproxy_config` 严格 `isinstance(bool)` 校验（缺失/非法 → `False` + warn）；`flush_batch_size` 校验挪进开态块；会话开始日志补模式位 |
+| `qt_ui/mitmproxy_config_win/win_ui.ui` | 弹窗高度 470→~520，confirm 上方加 QCheckBox + QLabel + QSpinBox（1~2000） |
+| `qt_ui/mitmproxy_config_win/win_ui.py` | `uv run pyside6-uic qt_ui/mitmproxy_config_win/win_ui.ui -o qt_ui/mitmproxy_config_win/win_ui.py` 重生成，不手改 |
+| `qt_win/mitmproxy_config_dialog.py` | `init_ui` 回填两控件（阈值缺失回落 20）；`confirm` 增 `set('incremental_save')` / `set('flush_batch_size')` |
+| 测试 | 关态用例组（>阈值不写库、>2000 不丢、done() 全量入库、session_id 照常落列）+ 配置回落矩阵；开态既有用例显式 `incremental_save=True` 保持覆盖 |
+
+#### 两态行为对照
+
+| 场景 | 关（默认） | 开 |
+|---|---|---|
+| 抓包中写库 | 无 | 攒满阈值即写 |
+| `done()` | 一次性 INSERT | 残余终冲刷 |
+| 内存驻留 | 全量（同旧版） | pending + key_index |
+| 2000 上限 | 不生效 | 生效丢新 key |
+| `flush_batch_size` | 不读不校验 | 生效，非法回落 20 |
+| 崩溃损失 | 全会话 | ≤最后一批 |
+| `capture_session_id` | 落列 | 落列 |
+| dead_keys/UPDATE 路径 | 永不可达 | 正常生效 |
+
+#### 风险点
+
+- `.ui` 重生成 diff 全量重出，样式在外挂 `mitmproxy_config_win_style.py` 不受影响，diff 人工比对一轮；
+- 弹窗固定高度需同步调，否则新控件被裁；
+- 关态 `flush_batch_size` 非法值静默忽略——符合「关态阈值无意义」语义。
