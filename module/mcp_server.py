@@ -82,14 +82,15 @@ MOCK_ASSETS_DIR_NAME = STATIC_DIR.lstrip('/')
 MOCK_ASSET_IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico'}
 MOCK_ASSET_VIDEO_EXTS = {'.mp4', '.webm', '.mov', '.m4v', '.avi'}
 
-# 单次返回条目上限（下载抓包目录可能膨胀；total 仍报过滤后真实总数）
-MOCK_ASSETS_LIST_LIMIT = 500
+# 分页上限（下载抓包目录可能膨胀；total 仍报过滤后真实总数，单页体积防 agent 上下文截断）
+MOCK_ASSETS_PAGE_SIZE_MAX = 200
 
 MOCK_ASSETS_USAGE_HINT = (
   'mock 响应中的图片/视频请直接引用 url 字段（默认 127.0.0.1）；'
   '消费端为手机等其他设备时改用 lan_base_url 拼接或重传 use_lan_ip=true。'
   '也可写任意合法 URL，扩展名命中 include_files（默认图片系）时服务端按 basename 重写到本地；'
-  '视频扩展名默认不在重写名单，必须直写 url。目录为空时请将资源放入 static_dir。'
+  '视频扩展名默认不在重写名单，必须直写 url。'
+  '条目多时用 name_like 检索或按 has_more 翻页。目录为空时请将资源放入 static_dir。'
 )
 
 
@@ -1124,8 +1125,11 @@ class McpServer:
 
     def list_mock_assets(
         kind: Annotated[Optional[str], "资源类型过滤：image/video/other；不传返回全部"] = None,
+        name_like: Annotated[Optional[str], "文件名包含子串过滤（不区分大小写）"] = None,
         use_lan_ip: Annotated[
           bool, "url 用局域网 IP 拼接（消费方是手机/其他设备时传 True）；默认 False 用 127.0.0.1"] = False,
+        page_num: Annotated[int, "页码，从 1 起，默认 1"] = 1,
+        page_size: Annotated[int, "每页条数，默认 50，上限 200"] = 50,
     ) -> Dict[str, Any]:
       """
       列出 mock 服务本地静态资源目录中可用的文件及可直接引用的 URL。
@@ -1139,13 +1143,17 @@ class McpServer:
            include_files 配置的 URL 会被服务端按 basename 重写到本地
            static 目录；默认名单仅图片系扩展名，视频须直写 url。
 
-      组合：创建/更新 mock 数据前调用本工具获取可用资源 URL；
-           目录为空时按 static_dir 提示用户把资源文件放入该目录。
+      组合：创建/更新 mock 数据前调用本工具获取可用资源 URL；条目多时
+           用 name_like 检索或按 has_more 翻页；目录为空时按 static_dir
+           提示用户把资源文件放入该目录。
 
       Args:
         kind: 资源类型过滤（可选）：'image' / 'video' / 'other'，不传返回全部
+        name_like: 文件名包含子串过滤（可选，不区分大小写）
         use_lan_ip: url 用局域网 IP 拼接（可选，默认 False 用 127.0.0.1；
                   消费方是手机等其他设备时传 True）
+        page_num: 页码，从 1 起（可选，默认 1）
+        page_size: 每页条数（可选，默认 50，上限 200）
 
       Returns:
         dict:
@@ -1153,8 +1161,9 @@ class McpServer:
         - base_url (str): 静态资源 URL 前缀（按 use_lan_ip 选择的 host）
         - lan_base_url (str): 局域网 IP 前缀（无条件返回，供自助换算）
         - total (int): 过滤后条目总数
-        - truncated (bool): files 是否被截断
-        - files (list): [{file_name, url, ext, size, kind}]
+        - page_num / page_size (int): 实际生效的分页参数
+        - has_more (bool): 是否还有下一页
+        - files (list): [{file_name, url, ext, size, kind}]，按 mtime 倒序
         - usage_hint (str): 使用指引
       """
       static_dir = os.path.abspath(os.path.join(self.work_dir, MOCK_ASSETS_DIR_NAME))
@@ -1168,25 +1177,37 @@ class McpServer:
           try:
             if entry.name.startswith('.') or not entry.is_file():
               continue
+            if name_like is not None and name_like.lower() not in entry.name.lower():
+              continue
             ext = os.path.splitext(entry.name)[1].lower()
             entry_kind = _asset_kind(ext)
             if kind is not None and entry_kind != kind:
               continue
-            size = entry.stat().st_size
+            stat = entry.stat()
           except OSError:
             continue
-          entries.append({'file_name': entry.name, 'ext': ext, 'size': size, 'kind': entry_kind})
-      entries.sort(key=lambda e: e['file_name'])
+          entries.append({
+            'file_name': entry.name, 'ext': ext, 'size': stat.st_size,
+            'kind': entry_kind, '_mtime': stat.st_mtime,
+          })
+      # mtime 倒序（新放入的资源排前），同 mtime 按 file_name 兜底保证翻页稳定
+      entries.sort(key=lambda e: (-e['_mtime'], e['file_name']))
       total = len(entries)
+      page_num = max(1, page_num)
+      page_size = min(MOCK_ASSETS_PAGE_SIZE_MAX, max(1, page_size))
+      page_items = entries[(page_num - 1) * page_size:page_num * page_size]
       return {
         'static_dir': static_dir,
         'base_url': base_url,
         'lan_base_url': lan_base_url,
         'total': total,
-        'truncated': total > MOCK_ASSETS_LIST_LIMIT,
+        'page_num': page_num,
+        'page_size': page_size,
+        'has_more': page_num * page_size < total,
         'files': [
-          {**item, 'url': f'{base_url}/{item["file_name"]}'}
-          for item in entries[:MOCK_ASSETS_LIST_LIMIT]
+          {'file_name': item['file_name'], 'url': f'{base_url}/{item["file_name"]}',
+           'ext': item['ext'], 'size': item['size'], 'kind': item['kind']}
+          for item in page_items
         ],
         'usage_hint': MOCK_ASSETS_USAGE_HINT,
       }

@@ -145,8 +145,82 @@ def list_mock_assets(
 | 日期 | 步骤 | 结果 | 备注 |
 |---|---|---|---|
 | 2026-12 | `list_mock_assets` 工具 + 常量/instructions/docstring + 6 组测试 + 文档三面 | ruff 0 错误；test_mcp_server.py 49 passed；全量 pytest 全绿 | —— |
+| 2026-12 | §12 增量实施：分页化 + `name_like` + mtime 倒序 | ruff 0 错误；test_mcp_server.py 51 passed；全量 pytest 全绿 | —— |
 
 ## 11. 方案修正
 
 | 日期 | 修正内容 | 原因 |
 |---|---|---|
+| 2026-12 | `list_mock_assets` 分页化：截 500+`truncated` → `page_num`/`page_size`/`has_more` 分页（默认 50/上限 200）+ `name_like` 过滤 + mtime 倒序，`files[].url` 保留 | 满载 ~90KB 单条 tool result 易触发 agent 客户端上下文截断；截 500 后文件不可达是硬天花板。详见 §12 |
+
+## 12. 增量变更：`list_mock_assets` 分页化（追加于实施后）
+
+> 本节为实施后的契约修正，与正文冲突处以本节为准。工具未发布（v0.1.6 unreleased），改签名零兼容成本。
+
+### 12.1 签名与返回
+
+```python
+def list_mock_assets(
+    kind: Annotated[Optional[str], "资源类型过滤：image/video/other；不传返回全部"] = None,
+    name_like: Annotated[Optional[str], "文件名包含子串过滤（不区分大小写）"] = None,
+    use_lan_ip: Annotated[bool, "url 用局域网 IP 拼接（消费方是手机/其他设备时传 True）；默认 False 用 127.0.0.1"] = False,
+    page_num: Annotated[int, "页码，从 1 起，默认 1"] = 1,
+    page_size: Annotated[int, "每页条数，默认 50，上限 200"] = 50,
+) -> Dict[str, Any]:
+```
+
+```json
+{"static_dir","base_url","lan_base_url",
+ "total": 1530, "page_num": 1, "page_size": 50, "has_more": true,
+ "files": [{"file_name","url","ext","size","kind"}, ...],
+ "usage_hint": "..."}
+```
+
+### 12.2 实现要点
+
+| 项 | 契约 |
+|---|---|
+| 过滤管线 | 扫盘 → kind 过滤 → `name_like`（`lower() in file_name.lower()`）→ mtime 倒序（file_name 兜底）→ `total` → 切片 |
+| 分页语义 | `total` = 过滤后真实总数；`has_more = page_num * page_size < total`；clamp：`page_num=max(1,...)`、`page_size=min(200, max(1,...))` |
+| `files[].url` | 保留——「照抄不拼接」防错设计不因体积牺牲 |
+| `usage_hint` | 补「条目多时用 name_like 检索或翻页（has_more）」 |
+| 常量 | `MOCK_ASSETS_LIST_LIMIT` → `MOCK_ASSETS_PAGE_SIZE_MAX=200`（截断语义废弃） |
+| 空目录/不存在 | 不变：`files:[]`、`total:0`、`has_more:false` |
+
+### 12.3 文档面
+
+- 工具 docstring Args/Returns 按新契约改写
+- `CRUD_GUIDE.md` §9 +「清单大时用 `name_like` 检索、`has_more` 翻页」一句
+- `MCP_SERVER_INSTRUCTIONS` 不动
+- `CHANGELOG.md` 既有条目措辞微调
+
+### 12.4 测试
+
+`TestListMockAssets` 改写：分页（5 文件 `page_size=2` 逐页、`has_more` 边界、clamp）；排序（mtime 倒序）；`name_like`（大小写不敏感、无匹配空页）；host/kind/空目录/缺目录断言保留，`truncated` 断言改 `has_more`。
+
+### 12.5 影响面
+
+| 面 | 影响 |
+|---|---|
+| `module/mcp_server.py` | 签名 +2 参数、函数体改过滤+排序+切片、常量更名、docstring/hint 微调 |
+| `tests/module/test_mcp_server.py` | `TestListMockAssets` 改写 +分页/排序/name_like 用例 |
+| `CRUD_GUIDE.md` / `CHANGELOG.md` | 各一处微调 |
+| MCP 协议面 | 同工具签名变更（+2 optional 参数、返回体字段增删），未发布无兼容包袱 |
+| 其余（mock 链路/DB/Qt/web-v3） | 零改动 |
+
+### 12.6 边界与失败模式
+
+| 场景 | 行为 |
+|---|---|
+| `page_num`/`page_size` 越界输入 | clamp（page_num→1、page_size→[1,200]） |
+| 页码超总页数 | `files:[]` + `has_more:false`，不报错 |
+| kind + name_like 叠加无匹配 | `files:[]`、`total:0` |
+| 分页中目录被外部改动 | 每页独立扫盘（live 视图），跨页一致性不保证（与 DB 分页同性质） |
+| mtime 精度并列 | file_name 二级排序兜底 |
+
+### 12.7 实施顺序
+
+1. `mcp_server.py`：签名 + 过滤管线 + 排序 + 切片 + 常量更名 + docstring/hint
+2. 测试改写
+3. `CRUD_GUIDE.md` + `CHANGELOG.md` 微调
+4. 门禁 ruff/pytest

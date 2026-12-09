@@ -96,4 +96,5 @@ create_mock_api(url='https://api.x.com/users', method='GET',
 | 写任意合法 URL（次选） | 响应返回前扩展名命中 `include_files`（默认仅 `.png/.jpg/.jpeg/.gif/.webp`）的 URL 会被按 basename 重写指向本地 static 目录——文件名必须真实存在，否则 404 |
 
 注意：视频扩展名默认**不在**重写名单，必须直写 `url`；仅 static 顶层文件可被
-服务（子目录文件不出现在清单）；清单为空时按 `static_dir` 提示用户放文件。
+服务（子目录文件不出现在清单）；清单按 mtime 倒序分页返回，条目多时用
+`name_like` 检索或按 `has_more` 翻页；清单为空时按 `static_dir` 提示用户放文件。

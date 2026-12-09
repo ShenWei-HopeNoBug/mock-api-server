@@ -337,10 +337,10 @@ class TestInstructions:
 
 
 class TestListMockAssets:
-  """list_mock_assets：work_dir/static 顶层文件清单 + host 双口径"""
+  """list_mock_assets：work_dir/static 顶层文件分页清单 + host 双口径"""
 
   @staticmethod
-  def _populate(static_dir) -> None:
+  def _populate(static_dir, mtimes=None) -> None:
     static_dir.mkdir(parents=True)
     (static_dir / 'b.png').write_bytes(b'png')
     (static_dir / 'a.mp4').write_bytes(b'mp4')
@@ -349,15 +349,20 @@ class TestListMockAssets:
     sub = static_dir / 'sub'
     sub.mkdir()
     (sub / 'nested.png').write_bytes(b'nested')
+    if mtimes:
+      for name, ts in mtimes.items():
+        os.utime(static_dir / name, (ts, ts))
 
   def test_basic_listing(self, tool, tmp_path):
     static_dir = tmp_path / 'static'
-    self._populate(static_dir)
+    # 显式控制 mtime 断言倒序：b.png 最新、a.mp4 居中、c.txt 最旧
+    self._populate(static_dir, mtimes={'b.png': 3000, 'a.mp4': 2000, 'c.txt': 1000})
 
     r = tool('list_mock_assets')()
     assert r['static_dir'] == str(static_dir)
-    assert r['total'] == 3 and r['truncated'] is False
-    assert [f['file_name'] for f in r['files']] == ['a.mp4', 'b.png', 'c.txt']
+    assert r['total'] == 3 and r['has_more'] is False
+    assert r['page_num'] == 1 and r['page_size'] == 50
+    assert [f['file_name'] for f in r['files']] == ['b.png', 'a.mp4', 'c.txt']
     by_name = {f['file_name']: f for f in r['files']}
     assert by_name['a.mp4']['kind'] == 'video' and by_name['a.mp4']['ext'] == '.mp4'
     assert by_name['b.png']['kind'] == 'image' and by_name['b.png']['size'] == 3
@@ -384,22 +389,48 @@ class TestListMockAssets:
     assert [f['file_name'] for f in tool('list_mock_assets')(kind='video')['files']] == ['a.mp4']
     assert [f['file_name'] for f in tool('list_mock_assets')(kind='other')['files']] == ['c.txt']
 
+  def test_name_like_filter(self, tool, tmp_path):
+    static_dir = tmp_path / 'static'
+    static_dir.mkdir()
+    (static_dir / 'Banner.PNG').write_bytes(b'x')
+    (static_dir / 'logo.png').write_bytes(b'x')
+    # 大小写不敏感子串过滤
+    assert [f['file_name'] for f in tool('list_mock_assets')(name_like='banner')['files']] == ['Banner.PNG']
+    assert [f['file_name'] for f in tool('list_mock_assets')(name_like='.PNG')['files']] == ['Banner.PNG', 'logo.png']
+    assert tool('list_mock_assets')(name_like='zzz')['total'] == 0
+
+  def test_pagination(self, tool, tmp_path):
+    static_dir = tmp_path / 'static'
+    static_dir.mkdir()
+    for i in range(5):
+      p = static_dir / f'f{i}.png'
+      p.write_bytes(b'x')
+      os.utime(p, (1000 + i, 1000 + i))
+
+    p1 = tool('list_mock_assets')(page_size=2)
+    assert p1['total'] == 5 and p1['has_more'] is True
+    assert [f['file_name'] for f in p1['files']] == ['f4.png', 'f3.png']
+    p2 = tool('list_mock_assets')(page_size=2, page_num=2)
+    assert [f['file_name'] for f in p2['files']] == ['f2.png', 'f1.png'] and p2['has_more'] is True
+    p3 = tool('list_mock_assets')(page_size=2, page_num=3)
+    assert [f['file_name'] for f in p3['files']] == ['f0.png'] and p3['has_more'] is False
+    # 越界页码：空页不报错
+    p9 = tool('list_mock_assets')(page_num=9)
+    assert p9['files'] == [] and p9['has_more'] is False
+
+  def test_pagination_clamp(self, tool, tmp_path):
+    self._populate(tmp_path / 'static')
+    r = tool('list_mock_assets')(page_num=0, page_size=999)
+    assert r['page_num'] == 1 and r['page_size'] == 200
+    r = tool('list_mock_assets')(page_size=0)
+    assert r['page_size'] == 1
+
   def test_empty_dir(self, tool, tmp_path):
     (tmp_path / 'static').mkdir()
     r = tool('list_mock_assets')()
-    assert r['files'] == [] and r['total'] == 0
+    assert r['files'] == [] and r['total'] == 0 and r['has_more'] is False
     assert r['static_dir'].endswith('static') and r['usage_hint']
 
   def test_missing_dir(self, tool, tmp_work_dir):
     r = tool('list_mock_assets')()
-    assert r['files'] == [] and r['total'] == 0 and r['truncated'] is False
-
-  def test_truncation(self, tool, tmp_path, monkeypatch):
-    import module.mcp_server as mcp_mod
-    static_dir = tmp_path / 'static'
-    static_dir.mkdir()
-    for i in range(3):
-      (static_dir / f'{i}.png').write_bytes(b'x')
-    monkeypatch.setattr(mcp_mod, 'MOCK_ASSETS_LIST_LIMIT', 2)
-    r = tool('list_mock_assets')()
-    assert r['total'] == 3 and r['truncated'] is True and len(r['files']) == 2
+    assert r['files'] == [] and r['total'] == 0 and r['has_more'] is False
