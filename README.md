@@ -86,7 +86,7 @@ uv run python main.py
 uv run python build.py
 ```
 
-产物输出在 `dist/` 目录下，包含可执行 exe、`site-packages` 依赖目录以及内置的 `schema/` 和 `assets/` 资源。
+产物输出在 `dist/` 目录下，包含可执行 exe、`site-packages` 依赖目录、内置的 `schema/` 和 `assets/` 资源，以及自动拷贝的 `appServer/` 外置静态资源目录（web 产物与 `docs/mcp` agent 文档，运行时按 cwd 相对路径解析）。
 
 ## 开发工作流
 

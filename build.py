@@ -217,6 +217,16 @@ def batch_build():
       shutil.move(win_exe_path, move_dir)
     else:
       print('警告：未找到第二个 exe 文件，可能 spec 修改未生效')
+
+    # appServer 为外置静态资源目录（web/web-v3 产物 + docs/mcp agent 文档），
+    # 不打进 exe——运行时按 cwd 相对路径解析，需拷入产物目录随版本分发
+    app_server_src = './appServer'
+    if os.path.exists(move_dir) and os.path.exists(app_server_src):
+      app_server_dst = os.path.join(move_dir, 'appServer')
+      shutil.copytree(app_server_src, app_server_dst, dirs_exist_ok=True)
+      print(f'拷贝 appServer 资源：{app_server_src} -> {app_server_dst}')
+    else:
+      print('警告：未拷贝 appServer 资源目录')
   finally:
     # 无论构建成功或失败，都清理临时构建配置模块
     # 否则残留的 _build_config.py 会导致开发模式下 app_env 误导入构建配置
