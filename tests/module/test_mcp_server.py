@@ -6,6 +6,7 @@ import pytest
 
 import app_env
 from config.enum.BIZ_CODE import BIZ_SUCCESS
+from lib.db import MockDBCache
 from module.mcp_server import (
   MCP_SERVER_INSTRUCTIONS,
   McpServer,
@@ -222,6 +223,102 @@ class TestJsonValueArgs:
     # 纯字符串字段不受 pre_parse 影响：普通字符串原样通过
     out = self._validate('update_mock_api', {'api_id': 'x', 'response': 'plain text'})
     assert out['response'] == 'plain text'
+
+
+@pytest.fixture()
+def tool(tmp_work_dir):
+  """tool.fn 直调入口：McpServer 挂 tmp_work_dir 真实 DB；teardown 清类级缓存避免串库"""
+  server = McpServer(work_dir=tmp_work_dir, mcp_log=False)
+  yield lambda name: server.mcp._tool_manager.get_tool(name).fn
+  MockDBCache.close_all()
+
+
+class TestTestGroupTools:
+  """测试组 MCP 工具面：tool.fn + 真实 SQLite 集成测试"""
+
+  def test_group_crud_lifecycle(self, tool):
+    r = tool('create_test_group')(name='回归组')
+    assert r['success'] is True and r['requires_restart'] is True
+    gid = r['id']
+
+    detail = tool('get_test_group')(group_id=gid)
+    assert detail['name'] == '回归组' and detail['enabled'] is False and detail['items'] == []
+
+    listed = tool('list_test_groups')(name_like='回归')
+    assert listed['total'] == 1 and listed['list'][0]['item_count'] == 0
+
+    assert tool('update_test_group')(group_id=gid, name='回归组v2')['success'] is True
+    assert tool('get_test_group')(group_id=gid)['name'] == '回归组v2'
+
+    assert tool('delete_test_group')(group_id=gid)['success'] is True
+    assert tool('get_test_group')(group_id=gid) is None
+
+  def test_enable_atomic_takeover_and_disable(self, tool):
+    g1 = tool('create_test_group')(name='g1')['id']
+    g2 = tool('create_test_group')(name='g2')['id']
+    assert tool('enable_test_group')(group_id=g1)['success'] is True
+    assert tool('get_enabled_test_group')()['id'] == g1
+    # 原子顶替：全局唯一 enabled=1
+    assert tool('enable_test_group')(group_id=g2)['success'] is True
+    assert tool('get_enabled_test_group')()['id'] == g2
+    assert sum(1 for g in tool('list_test_groups')()['list'] if g['enabled']) == 1
+    assert tool('disable_test_group')()['success'] is True
+    assert tool('get_enabled_test_group')() is None
+
+  def test_enable_missing_group_fails(self, tool):
+    assert tool('enable_test_group')(group_id='missing')['success'] is False
+
+  def test_copy_api_to_test_group_with_variants(self, tool):
+    api = tool('create_mock_api')(url='/src', method='GET', response='{"a":1}')
+    tool('create_response_variant')(api_id=api['id'], response='{"v":1}')
+    gid = tool('create_test_group')(name='g')['id']
+
+    r = tool('copy_api_to_test_group')(api_id=api['id'], group_id=gid)
+    assert r['success'] is True and r['id']
+    item = tool('get_test_group')(group_id=gid)['items'][0]
+    assert item['type'] == 'TEST_GROUP' and item['group_id'] == gid and item['enabled'] is True
+    assert len(item['response_variant_ids']) == 1  # 变体随拷且重建绑定（新 id）
+
+  def test_copy_missing_source_or_group_fails(self, tool):
+    gid = tool('create_test_group')(name='g')['id']
+    assert tool('copy_api_to_test_group')(api_id='missing', group_id=gid)['success'] is False
+    api = tool('create_mock_api')(url='/src', method='GET')['id']
+    assert tool('copy_api_to_test_group')(api_id=api, group_id='missing')['success'] is False
+
+  def test_create_mock_api_into_group_and_dangling_rejected(self, tool):
+    gid = tool('create_test_group')(name='g')['id']
+    r = tool('create_mock_api')(url='/in-group', method='GET', group_id=gid)
+    assert r['success'] is True
+    detail = tool('get_api_detail')(api_id=r['id'])
+    assert detail['type'] == 'TEST_GROUP' and detail['group_id'] == gid
+    # 悬空组 ID 拒绝（孤儿行防回归锚点）
+    r2 = tool('create_mock_api')(url='/orphan', method='GET', group_id='missing')
+    assert r2['success'] is False and r2['id'] is None
+
+  def test_list_mock_apis_test_group_filters(self, tool):
+    gid = tool('create_test_group')(name='g')['id']
+    tool('create_mock_api')(url='/in-group', method='GET', group_id=gid)
+    tool('create_mock_api')(url='/base', method='GET')
+    # 默认白名单不漏 TEST_GROUP
+    assert all(i['type'] != 'TEST_GROUP' for i in tool('list_mock_apis')()['list'])
+    grp = tool('list_mock_apis')(api_type='TEST_GROUP', group_id=gid)
+    assert grp['total'] == 1 and grp['list'][0]['url'] == '/in-group'
+
+  def test_delete_test_group_cascades_items_and_variants(self, tool):
+    gid = tool('create_test_group')(name='g')['id']
+    api = tool('create_mock_api')(url='/x', method='GET', group_id=gid)['id']
+    vid = tool('create_response_variant')(api_id=api, response='{}')['id']
+    assert tool('delete_test_group')(group_id=gid)['success'] is True
+    assert tool('get_api_detail')(api_id=api) is None
+    assert tool('get_variant_by_id')(variant_id=vid) is None
+
+  def test_group_item_via_existing_tools(self, tool):
+    gid = tool('create_test_group')(name='g')['id']
+    api = tool('create_mock_api')(url='/gi', method='GET', group_id=gid)['id']
+    assert tool('update_mock_api')(api_id=api, response='{"n":1}')['success'] is True
+    assert tool('get_api_detail')(api_id=api)['response'] == '{"n":1}'
+    assert tool('delete_mock_api')(api_id=api)['success'] is True
+    assert tool('get_api_detail')(api_id=api) is None
 
 
 class TestInstructions:

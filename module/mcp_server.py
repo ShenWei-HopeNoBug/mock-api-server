@@ -23,13 +23,18 @@ from app_types.db_types import (
   ApiResponseVariantSummary,
   ApiSummary,
   PaginatedApiList,
+  PaginatedTestGroupList,
   PaginatedVariantList,
+  TestGroupDetail,
+  TestGroupQuery,
+  TestGroupRecord,
+  TestGroupSummary,
   VariantQuery,
 )
 from app_types.mcp_server_types import McpServerRunConfig
 from app_types.mcp_types import McpOperationResult, McpOperationResultWithOptionalId
 from config.enum import SERVER
-from config.enum.BIZ_CODE import BIZ_SUCCESS
+from config.enum.BIZ_CODE import BIZ_DATA_NOT_FOUND, BIZ_SUCCESS
 from lib.db import MockDBCache
 from lib.logger_lib import MCP_LOGGER, configure_logging, get_log_queue
 from lib.utils_lib import JsonFormat
@@ -54,6 +59,7 @@ MCP_SERVER_INSTRUCTIONS = '''\
 - 同 (path,method,content-type) 桶内 params 未精确命中时 fallback 到末位记录；
   遮蔽优先级 TEST_GROUP > USER > MCP > MITMPROXY。
 - 响应变体仅在请求带 Mock-Server-Device-Id 头时按绑定序依次命中。
+- 测试组（TEST_GROUP）：启用组数据在同 key 处遮蔽 base；组管理与工作流见 get_mock_guide('TEST_GROUPS')。
 - 匹配表在 mock 服务启动时冻结：CRUD 仅写库，需用户在界面重启 mock 服务后生效。
 - appServer/static/docs/ 下文档为只读资源，禁止修改。
 约定：批量造数据前先 get_mock_guide('CRUD_GUIDE')；改完提示用户重启。
@@ -284,7 +290,9 @@ class McpServer:
         url_like: Annotated[Optional[str], "按 URL 模糊搜索，为空则不筛选"] = None,
         method: Annotated[Optional[str], "HTTP 方法精确匹配，仅支持 'GET' 或 'POST'"] = None,
         api_type: Annotated[
-          Optional[str], "数据来源类型精确匹配，'USER'(手动创建) / 'MITMPROXY'(抓包导入) / 'MCP'(MCP工具创建)"] = None,
+          Optional[str], "数据来源类型精确匹配，'USER'(手动创建) / 'MITMPROXY'(抓包导入) / 'MCP'(MCP工具创建) / 'TEST_GROUP'(测试组条目)"] = None,
+        group_id: Annotated[
+          Optional[str], "所属测试组 ID 精确过滤；配合 api_type='TEST_GROUP' 查单组条目清单"] = None,
         enabled: Annotated[Optional[bool], "按启用状态筛选，True 仅启用、False 仅禁用、None 不筛选"] = None,
         response_like: Annotated[Optional[JsonValue], "按响应体内容模糊搜索"] = None,
         params_like: Annotated[Optional[JsonValue], "按请求参数内容模糊搜索"] = None,
@@ -308,7 +316,8 @@ class McpServer:
       Args:
         url_like: 按 URL 模糊搜索
         method: HTTP 方法精确匹配
-        api_type: 数据来源类型精确匹配
+        api_type: 数据来源类型精确匹配（含 'TEST_GROUP' 查组数据）
+        group_id: 所属测试组 ID 精确过滤（可选，配合 api_type='TEST_GROUP' 查单组条目）
         enabled: 按启用状态筛选
         response_like: 按响应体内容模糊搜索
         params_like: 按请求参数内容模糊搜索
@@ -348,6 +357,8 @@ class McpServer:
         # 未显式指定类型时兜 base 类型白名单，避免 TEST_GROUP 组数据漏进常规列表
         # （显式传 api_type='TEST_GROUP' 仍可查询组数据，供测试组工具面使用）
         query['api_types'] = list(SERVER.MOCK_API_TYPE_PRIORITY)
+      if group_id is not None:
+        query['group_id'] = group_id
       if enabled is not None:
         query['enabled'] = enabled
       if response_like is not None:
@@ -504,6 +515,8 @@ class McpServer:
         timeout: Annotated[int, "超时时间（毫秒），0 表示不限制"] = 0,
         request_content_type: Annotated[
           str, "请求 content-type 枚举值，可选值: 'NONE' / 'APPLICATION_JSON' / 'MULTIPART_FORM_DATA' / 'APPLICATION_X_WWW_FORM_URLENCODED'；GET 请求固定为 'NONE'，默认 'NONE'"] = 'NONE',
+        group_id: Annotated[Optional[
+          str], "测试组 ID；传入则记录创建为 TEST_GROUP 组内条目（组须已存在，否则返回错误）"] = None,
     ) -> McpOperationResultWithOptionalId:
       """
       创建一个新的 Mock API 路由。
@@ -528,6 +541,8 @@ class McpServer:
         enabled: 是否启用（可选，默认 True）
         timeout: 超时时间，毫秒，0 表示不限制（可选，默认 0）
         request_content_type: 请求 content-type 枚举值（可选，默认 'NONE'）；GET 请求固定为 'NONE'，POST 请求可传 'APPLICATION_JSON' / 'MULTIPART_FORM_DATA' / 'APPLICATION_X_WWW_FORM_URLENCODED'
+        group_id: 测试组 ID（可选）；传入则创建为 TEST_GROUP 组内条目，
+                  组不存在返回错误——组内条目在组启用后才参与命中（遮蔽 base 同 key 数据）
 
       Returns:
         dict（db.insert_api 返回值）:
@@ -548,6 +563,16 @@ class McpServer:
         'request_content_type': request_content_type,
       }
       db = MockDBCache.get(self.work_dir)
+      if group_id is not None:
+        # insert_api 不校验组归属——悬空 group_id 会造出永不装载的孤儿行，先查组存在
+        if db.get_test_group_count({'id': group_id}) == 0:
+          return _mcp_result({
+            'id': None,
+            'status_code': BIZ_DATA_NOT_FOUND,
+            'status_msg': f'测试组不存在: {group_id}',
+          })
+        record['type'] = 'TEST_GROUP'
+        record['group_id'] = group_id
       return _mcp_result(db.insert_api(record))
 
     self.mcp.add_tool(create_mock_api)
@@ -822,6 +847,245 @@ class McpServer:
       return db.get_variant_by_id(variant_id)
 
     self.mcp.add_tool(get_variant_by_id)
+
+    # ---- 测试组（TEST_GROUP）工具面 ----
+    # 组内 item 本质是 api_data 行：改/删用 update_mock_api / delete_mock_api，
+    # 变体用现有 variant 四件套；此处仅提供组级管理能力
+
+    def list_test_groups(
+        name_like: Annotated[Optional[str], "按组名称模糊搜索，为空则不筛选"] = None,
+        enabled: Annotated[Optional[bool], "按启用状态筛选，True 仅启用组、False 仅停用组、None 不筛选"] = None,
+        page_num: Annotated[int, "页码（从 1 开始），默认 1"] = 1,
+        page_size: Annotated[int, "每页条数，默认 20，最大 100"] = 20,
+    ) -> PaginatedTestGroupList:
+      """
+      列出测试组（分页 + 摘要）。
+
+      用途：测试组 = 一组 mock 接口数据的命名集合，启用后在同 (path,method,ct,params)
+           键处遮蔽底层数据（TEST_GROUP > USER > MCP > MITMPROXY）。本工具浏览
+           现有组及其启用状态、条目数。
+
+      场景：查找组 ID 供 enable_test_group / copy_api_to_test_group 使用，
+           或确认「当前有哪些组、谁在遮蔽」时调用。
+
+      Args:
+        name_like: 按组名称模糊搜索（可选）
+        enabled: 按启用状态筛选（可选）
+        page_num: 页码（从 1 开始），默认 1
+        page_size: 每页条数，默认 20，最大 100
+
+      Returns:
+        分页响应字典，包含以下字段：
+        - total (int): 符合筛选条件的组总数
+        - page_num (int): 当前页码
+        - page_size (int): 每页条数
+        - has_more (bool): 是否还有更多数据
+        - list (list): 当前页组摘要，每项含 id/name/enabled/operator/item_count/created_at/updated_at
+      """
+      query: TestGroupQuery = {}
+      if name_like is not None:
+        query['name_like'] = name_like
+      if enabled is not None:
+        query['enabled'] = enabled
+
+      page_num = max(1, page_num)
+      page_size = max(1, min(page_size, 100))
+
+      db = MockDBCache.get(self.work_dir)
+      total = db.get_test_group_count(query=query)
+      rows = db.get_test_group_list_page(query=query, page_num=page_num, page_size=page_size)
+      return {
+        'total': total,
+        'page_num': page_num,
+        'page_size': page_size,
+        'has_more': page_num * page_size < total,
+        'list': rows,
+      }
+
+    self.mcp.add_tool(list_test_groups)
+
+    def get_test_group(
+        group_id: Annotated[str, "测试组 ID（必填），可通过 list_test_groups 获取"],
+    ) -> Optional[TestGroupDetail]:
+      """
+      查询测试组详情（组字段 + 组内接口条目完整列表）。
+
+      用途：查看某测试组的名称、启用状态及全部组内条目（api_data 完整行，
+           含 params/response/变体绑定等）。
+
+      Args:
+        group_id: 测试组 ID（必填）
+
+      Returns:
+        组详情字典（含 items 条目列表）；group_id 不存在返回 None。
+      """
+      if not group_id:
+        return None
+      db = MockDBCache.get(self.work_dir)
+      return db.get_test_group(group_id)
+
+    self.mcp.add_tool(get_test_group)
+
+    def get_enabled_test_group() -> Optional[TestGroupSummary]:
+      """
+      查询当前启用的测试组（全局至多一个启用组）。
+
+      用途：「当前谁在遮蔽 base 数据」的探针——启用组的条目在同键处遮蔽
+           USER/MCP/MITMPROXY 数据；无启用组时返回 None。
+
+      Returns:
+        启用组摘要（含 item_count）；无启用组返回 None。
+      """
+      db = MockDBCache.get(self.work_dir)
+      return db.get_enabled_test_group_summary()
+
+    self.mcp.add_tool(get_enabled_test_group)
+
+    def create_test_group(
+        name: Annotated[str, "测试组名称（必填），允许重名"],
+    ) -> McpOperationResultWithOptionalId:
+      """
+      创建一个新测试组（初始为停用状态）。
+
+      用途：新建场景数据集容器。创建后 enabled=False，需经
+           enable_test_group 启用后才参与遮蔽。
+
+      组合：创建成功后用 copy_api_to_test_group 拷入存量接口数据，
+           或 create_mock_api(group_id=...) 直接在组内造数；
+           启用组后需重启 mock 服务才生效。
+      完整工作流见 get_mock_guide('TEST_GROUPS')。
+
+      Args:
+        name: 测试组名称（必填）
+
+      Returns:
+        dict:
+        - success (bool): 是否创建成功
+        - id (str | None): 新组 ID
+        - status_code (int): 状态码
+        - status_msg (str): 结果描述
+      """
+      db = MockDBCache.get(self.work_dir)
+      record: TestGroupRecord = {'name': name, 'operator': 'MCP'}
+      return _mcp_result(db.insert_test_group(record))
+
+    self.mcp.add_tool(create_test_group)
+
+    def update_test_group(
+        group_id: Annotated[str, "要修改的测试组 ID（必填），可通过 list_test_groups 获取"],
+        name: Annotated[str, "新的组名称（必填）"],
+    ) -> McpOperationResult:
+      """
+      修改测试组名称（仅 name 可改；启用态由 enable/disable 工具管理）。
+
+      注意：修改需重启 mock 服务后生效。
+
+      Args:
+        group_id: 测试组 ID（必填）
+        name: 新的组名称（必填）
+
+      Returns:
+        {"success": bool} 表示修改成功或失败。
+      """
+      db = MockDBCache.get(self.work_dir)
+      record: TestGroupRecord = {'id': group_id, 'name': name, 'operator': 'MCP'}
+      return _mcp_result(db.update_test_group(record))
+
+    self.mcp.add_tool(update_test_group)
+
+    def delete_test_group(
+        group_id: Annotated[str, "要删除的测试组 ID（必填），可通过 list_test_groups 获取"],
+    ) -> McpOperationResult:
+      """
+      删除测试组并级联删除其全部组内条目与变体。
+
+      警告：级联删除不可恢复——组内 api_data 行及其绑定变体一并清除，
+           仅影响组数据，不动 base 层（USER/MCP/MITMPROXY）数据。
+      注意：删除需重启 mock 服务后生效。
+
+      Args:
+        group_id: 测试组 ID（必填）
+
+      Returns:
+        {"success": bool} 表示删除成功或失败。
+      """
+      db = MockDBCache.get(self.work_dir)
+      return _mcp_result(db.delete_test_group(group_id))
+
+    self.mcp.add_tool(delete_test_group)
+
+    def enable_test_group(
+        group_id: Annotated[str, "要启用的测试组 ID（必填），可通过 list_test_groups 获取"],
+    ) -> McpOperationResult:
+      """
+      启用指定测试组（原子顶替：全局至多一个启用组）。
+
+      用途：启用后该组条目在 mock 服务同 (path,method,ct,params) 键处
+           遮蔽底层数据；若已有启用组会被顶替为停用。
+
+      注意：启用仅写库，需重启 mock 服务后生效（启动时装载启用组快照）。
+
+      Args:
+        group_id: 测试组 ID（必填）
+
+      Returns:
+        {"success": bool} 表示启用成功或失败。
+      """
+      db = MockDBCache.get(self.work_dir)
+      return _mcp_result(db.enable_test_group(group_id))
+
+    self.mcp.add_tool(enable_test_group)
+
+    def disable_test_group() -> McpOperationResult:
+      """
+      停用当前启用的测试组（无参，清掉全部启用态）。
+
+      用途：结束组遮蔽，恢复 base 数据命中。
+
+      注意：停用仅写库，需重启 mock 服务后生效。
+
+      Returns:
+        {"success": bool} 表示停用成功或失败。
+      """
+      db = MockDBCache.get(self.work_dir)
+      return _mcp_result(db.disable_test_group())
+
+    self.mcp.add_tool(disable_test_group)
+
+    def copy_api_to_test_group(
+        api_id: Annotated[str, "源 API 记录 ID（必填），可通过 list_mock_apis 获取；不限类型（组→组拷贝即移组路径）"],
+        group_id: Annotated[str, "目标测试组 ID（必填），可通过 list_test_groups 获取"],
+        copy_variants: Annotated[bool, "是否连同绑定的响应变体一起拷贝（保序保 enabled 态），默认 True"] = True,
+        enabled: Annotated[bool, "组内副本是否启用，默认 True（组启用∧item启用才参与遮蔽）"] = True,
+    ) -> McpOperationResultWithOptionalId:
+      """
+      把一条已有 API 数据拷贝为测试组内副本（快照语义）。
+
+      用途：组数据的主入口——把 base 或别组的接口配置拷入目标组，
+           副本 type='TEST_GROUP'、group_id 指向目标组（创建后不可变），
+           源数据不变。
+
+      场景：搭建场景数据集时先建好组，再把要改写的接口逐个拷入，
+           之后在组内用 update_mock_api / update_response_variant 改组副本。
+      组合：灌完数据后 enable_test_group 启用，再重启 mock 服务生效。
+
+      Args:
+        api_id: 源 API 记录 ID（必填）
+        group_id: 目标测试组 ID（必填）
+        copy_variants: 是否拷贝响应变体（可选，默认 True）
+        enabled: 组内副本是否启用（可选，默认 True）
+
+      Returns:
+        dict:
+        - success (bool): 是否拷贝成功
+        - id (str | None): 新组内条目 ID；失败时为 None
+        - status_code (int): 状态码
+        - status_msg (str): 结果描述
+      """
+      db = MockDBCache.get(self.work_dir)
+      return _mcp_result(db.copy_api_to_group(api_id, group_id, copy_variants=copy_variants, enabled=enabled, operator='MCP'))
+
+    self.mcp.add_tool(copy_api_to_test_group)
 
   # 优雅关闭前的自定义清理逻辑
   async def _before_shutdown(self) -> None:

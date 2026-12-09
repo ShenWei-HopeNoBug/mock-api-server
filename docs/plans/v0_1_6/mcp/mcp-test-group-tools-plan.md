@@ -148,6 +148,7 @@ class PaginatedTestGroupList(TypedDict):
 
 | 日期 | 步骤 | 结果 | 备注 |
 |---|---|---|---|
+| 2026-12 | 类型层 + 9 工具 + 2 扩展 + 测试 + 文档 | ruff 0 错误；pytest tests/module/test_mcp_server.py 43 passed；全量 pytest 全绿 | —— |
 
 ## 11. 方案修正
 

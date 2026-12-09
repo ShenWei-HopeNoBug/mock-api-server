@@ -16,6 +16,7 @@ mock 服务启动时把当时 `enabled=True` 的数据构建成匹配 map（含�
 - create/update/delete 返回 `success` = **已写入数据库**，不是「已可命中」
 - 命中要等**用户在应用主界面重启 mock 服务**（停止 → 启动）
 - mutation 工具返回体带 `requires_restart: true`，见到即提醒用户
+- 同一冻结规则适用于测试组：启用/停用/顶替与组内数据增删改同样需重启生效
 
 ## 2. 人机协作 SOP
 

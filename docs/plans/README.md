@@ -52,7 +52,7 @@ MCP 服务的 agent 引导体系：入库文档集（`appServer/static/docs/mcp/
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
 | [mcp-agent-guide-plan](v0_1_6/mcp/mcp-agent-guide-plan.md) | `appServer/static/docs/mcp/`（新增）/ `module/mcp_server.py` / `app_env.py` / `app_types` / `qt_win/app.py` / `.gitignore` / `tests` | 5 篇机制/配方文档 + `get_mock_guide`（url/file_path/content 三通道）+ instructions 注入 + docstring 机制摘要 + `requires_restart`，防篡改走提示词约束 | 已实施 |
-| [mcp-test-group-tools-plan](v0_1_6/mcp/mcp-test-group-tools-plan.md) | `module/mcp_server.py` / `app_types/db_types.py` / `appServer/static/docs/mcp/` / `tests` | 测试组 MCP 工具面：组管理 9 工具 + `create_mock_api`/`list_mock_apis` 各 1 参数扩展 + `TEST_GROUPS.md` 文档（收口 test-group-plan §11 缓办项），单 commit | 待实施 |
+| [mcp-test-group-tools-plan](v0_1_6/mcp/mcp-test-group-tools-plan.md) | `module/mcp_server.py` / `app_types/db_types.py` / `appServer/static/docs/mcp/` / `tests` | 测试组 MCP 工具面：组管理 9 工具 + `create_mock_api`/`list_mock_apis` 各 1 参数扩展 + `TEST_GROUPS.md` 文档（收口 test-group-plan §11 缓办项），单 commit | 已实施 |
 
 ## v0_1_5/
 

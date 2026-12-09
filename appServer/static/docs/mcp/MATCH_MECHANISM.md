@@ -88,6 +88,7 @@ base 数据：
 
 `list_mock_apis` 默认不返回 TEST_GROUP 数据（显式 `api_type='TEST_GROUP'` 可查）。
 发现「数据明明对却不命中」时，考虑是否有启用组在遮蔽。
+组管理工具与完整工作流见 [TEST_GROUPS.md](TEST_GROUPS.md)。
 
 ## 5. enabled 语义
 

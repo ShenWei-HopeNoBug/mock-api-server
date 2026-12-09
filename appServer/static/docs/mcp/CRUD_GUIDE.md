@@ -75,3 +75,11 @@ create_mock_api(url='https://api.x.com/users', method='GET',
 | 改响应/参数 | `update_mock_api` / `update_response_variant` |
 | 清理 | `delete_mock_api`（级联删全部变体）/ `delete_response_variant` |
 | 复用 | `copy_mock_api`（副本 enabled=False 且无变体）/ `copy_response_variant` |
+
+## 8. 测试组内条目
+
+组内条目（`type='TEST_GROUP'`）与普通条目同一套工具：`update_mock_api` /
+`delete_mock_api` / 变体四件套按 id 操作；`create_mock_api(..., group_id=<组id>)`
+直接建组内条目；`list_mock_apis(api_type='TEST_GROUP', group_id=<组id>)` 查单组
+清单。组本身的管理（建/启/停/拷入/删）用 `*_test_group` 工具集——详见
+[TEST_GROUPS.md](TEST_GROUPS.md)。

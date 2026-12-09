@@ -308,6 +308,19 @@ class TestGroupQuery(TypedDict, total=False):
   id: Optional[str]  # 组 id 精确匹配，空字符串/None 不筛选
 
 
+class PaginatedTestGroupList(TypedDict):
+  """
+  分页测试组列表响应
+
+  用于 list_test_groups 工具的返回值，包含分页元信息和组摘要列表。
+  """
+  total: int  # 符合筛选条件的组总数
+  page_num: int  # 当前页码（从 1 开始）
+  page_size: int  # 每页条数
+  has_more: bool  # 是否还有更多数据
+  list: List[TestGroupSummary]  # 当前页的组摘要列表
+
+
 class StaticData(TypedDict):
   """
   静态资源数据记录
