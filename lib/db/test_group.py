@@ -213,6 +213,7 @@ class TestGroupMixin:
     sql_params: list = []
     name_like = query.get('name_like')
     enabled = query.get('enabled')
+    group_id = query.get('id')
     if name_like:
       where_clauses.append('g.name LIKE ?')
       sql_params.append(f'%{name_like}%')
@@ -220,6 +221,9 @@ class TestGroupMixin:
       where_clauses.append('g.enabled = 1')
     elif enabled is False:
       where_clauses.append('g.enabled = 0')
+    if group_id:
+      where_clauses.append('g.id = ?')
+      sql_params.append(group_id)
     where_sql = (' WHERE ' + ' AND '.join(where_clauses)) if where_clauses else ''
     return where_sql, sql_params
 

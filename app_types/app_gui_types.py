@@ -30,6 +30,7 @@ class GetMockDataPageParams(TypedDict, total=False):
   create_end_time: Optional[str]  # 创建时间区间终点，格式 'YYYY-MM-DD HH:MM:SS'，需与 create_start_time 同时传
   operator: Optional[str]  # 操作来源精确匹配，如 'USER' / 'MCP'，不传表示全部
   capture_session_id: Optional[str]  # 抓包会话 id 精确匹配，不传表示全部
+  id: Optional[str]  # 记录 id 精确匹配，不传表示全部
 
 
 class MockDataPageResult(TypedDict):
@@ -74,6 +75,7 @@ class BatchDeleteMockDataParams(TypedDict, total=False):
   create_end_time: Optional[str]
   operator: Optional[str]  # 操作来源精确匹配，如 'USER' / 'MCP'，不传表示不筛选
   capture_session_id: Optional[str]  # 抓包会话 id 精确匹配，不传表示不筛选
+  id: Optional[str]  # 记录 id 精确匹配，不传表示不筛选
 
 
 class AddMockDataParams(TypedDict, total=False):
@@ -187,11 +189,13 @@ class GetTestGroupPageParams(TypedDict, total=False):
 
   name 为组名称模糊查询关键词，不传表示不过滤。
   enabled 为启用状态精确查询，仅 bool 生效，None 或不传表示全部。
+  id 为组 id 精确匹配，不传表示不过滤。
   """
   page_num: int  # 1-based 页码，缺省 1
   page_size: int  # 每页条数，缺省 20
   name: Optional[str]  # 组名称模糊查询关键词
   enabled: Optional[bool]  # 启用状态精确查询，True 启用，False 停用
+  id: Optional[str]  # 组 id 精确匹配，不传表示不过滤
 
 
 class TestGroupPageResult(TypedDict):

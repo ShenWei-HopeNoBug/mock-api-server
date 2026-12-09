@@ -1,7 +1,7 @@
 # dataManager 两主表按 ID 精确查询桥协议扩展方案（Qt 侧）
 
 > 关联文档：web 侧实施见 `mock-api-server-web-v3` 仓 `docs/plans/v0_1_6/data-manager/id-query-filter-plan.md`
-> 状态：待实施
+> 状态：已实施
 > 范围：`app_types/{db_types,app_gui_types}.py` / `lib/db/{api_data,test_group}.py` / `qt_win/mitmproxy_data_edit_dialog.py` / `docs/reference/QT_BRIDGE.md` / `tests/lib/db/{test_api_data,test_test_group}.py`
 
 ## 1. 背景与范围
@@ -100,7 +100,7 @@ uv run pytest          # 全绿
 
 | 日期 | 步骤 | 结果 | 备注 |
 |---|---|---|---|
-| — | — | — | — |
+| 2026-12-09 | 全量实施 | `ApiQuery`/`TestGroupQuery` +`id`；`_build_api_where`/`_build_test_group_where` +`id = ?` 分支；三 handler +`id` 映射行；`QT_BRIDGE.md` 三行登记；`test_api_data`/`test_test_group` 各 +1 用例 | ruff 0 error；pytest 全量 262 passed / 1 skipped；`QT_BRIDGE.md` 顺手补 `/mock_data/list` 行漏登记的 `capture_session_id` |
 
 ## 13. 方案修正
 

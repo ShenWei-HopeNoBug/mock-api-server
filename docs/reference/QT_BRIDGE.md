@@ -279,12 +279,12 @@ dispatch → type === 'event' → _handle_event(incoming)
 
 | name | params 要点 | 返回 data（成功时；失败固定 `null`） | 说明 |
 |---|---|---|---|
-| `/mock_data/list` | `type`、`page_num`、`page_size`、url/params/response/method/request_content_type/enabled/时间段/operator 筛选 | `{ list, total, page_num, page_size }` | 分页查询 Mock 接口 |
+| `/mock_data/list` | `type`、`page_num`、`page_size`、id/url/params/response/method/request_content_type/enabled/时间段/operator/capture_session_id 筛选 | `{ list, total, page_num, page_size }` | 分页查询 Mock 接口 |
 | `/mock_data/detail` | `id` | `ApiDataDetail \| null` | 接口详情 |
 | `/mock_data/create` | 接口字段 | `{ id }` | 新增 |
 | `/mock_data/update` | 接口字段 | `null` | 更新 |
 | `/mock_data/delete` | `id` | `null` | 删除 |
-| `/mock_data/batch_delete` | 同 list 筛选字段 | `{ affected_count }` | 按条件批量删除 |
+| `/mock_data/batch_delete` | 同 list 筛选字段（含 id 精确匹配） | `{ affected_count }` | 按条件批量删除 |
 | `/mock_data/copy` | `id` | `{ id }`（新记录） | 复制 |
 | `/variant/create` | 变体字段 | `{ id }` | 新增响应变体 |
 | `/variant/update` | 变体字段 | `null` | 更新变体 |
@@ -293,7 +293,7 @@ dispatch → type === 'event' → _handle_event(incoming)
 | `/variant/copy` | `id`、`api_data_id` | `{ id }`（新变体） | 复制变体 |
 | `/variant/set_exclusive_enabled` | `id` | `null` | 设为唯一启用变体 |
 | `/test_group/list` | — | `{ list: TestGroupSummary[] }` | 测试组列表（含 item_count） |
-| `/test_group/page` | `name`、`enabled`、`page_num`、`page_size` 筛选分页 | `{ list: TestGroupSummary[], total, page_num, page_size }` | 测试组分页查询（name 模糊 / enabled 精确） |
+| `/test_group/page` | `id`、`name`、`enabled`、`page_num`、`page_size` 筛选分页 | `{ list: TestGroupSummary[], total, page_num, page_size }` | 测试组分页查询（id 精确 / name 模糊 / enabled 精确） |
 | `/test_group/enabled` | — | `TestGroupSummary \| null` | 当前启用组摘要（含 item_count），无启用组返回 `null` |
 | `/test_group/detail` | `id` | `TestGroupDetail \| null` | 组详情（组字段 + items） |
 | `/test_group/create` | `name` | `{ id }` | 新建测试组 |

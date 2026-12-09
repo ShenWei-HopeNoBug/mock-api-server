@@ -242,3 +242,24 @@ def test_batch_update_api_response(mock_db):
   d = mock_db.get_api_detail(ids[0])
   assert d['response'] == '{"v": 9}'
   assert d['url'] == '/a'
+
+
+def test_id_filter_and_batch_delete(mock_db):
+  r1 = mock_db.insert_api(_api(url='/hit', type='USER'))
+  mock_db.insert_variant({'api_data_id': r1['id'], 'name': 'v1', 'response': '{}'})
+  mock_db.insert_api(_api(url='/miss', type='USER'))
+  mock_db.insert_api(_api(url='/miss2', type='MITMPROXY'))
+
+  rows = mock_db.get_api_list(ApiQuery(id=r1['id']))
+  assert [r['url'] for r in rows] == ['/hit']
+  # 不存在 id → 空
+  assert mock_db.get_api_list(ApiQuery(id='ghost-id')) == []
+  # id 与其他条件 AND：id 命中但 type 不符 → 空
+  assert mock_db.get_api_list(ApiQuery(id=r1['id'], api_type='MCP')) == []
+  # id 单独构成有效筛选条件：按 id 批量删除只删该行并级联其变体
+  result = mock_db.batch_delete_api(ApiQuery(id=r1['id']))
+  assert result['status_code'] == BIZ_SUCCESS
+  assert result['affected_count'] == 1
+  assert mock_db.get_api_detail(r1['id']) is None
+  assert mock_db.get_variants_by_api_id(r1['id']) == []
+  assert {r['url'] for r in mock_db.get_api_list(ApiQuery())} == {'/miss', '/miss2'}

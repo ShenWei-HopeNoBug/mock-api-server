@@ -147,6 +147,23 @@ def test_group_page_empty_query_all(mock_db):
   assert page_ids == list_ids
 
 
+def test_group_page_id_filter(mock_db):
+  g1 = mock_db.insert_test_group(_group(name='g1'))['id']
+  mock_db.insert_test_group(_group(name='g2'))
+
+  rows = mock_db.get_test_group_list_page(GroupQuery(id=g1))
+  assert [r['id'] for r in rows] == [g1]
+  assert mock_db.get_test_group_count(GroupQuery(id=g1)) == 1
+  # 不存在 id → 空
+  assert mock_db.get_test_group_list_page(GroupQuery(id='ghost-id')) == []
+  # id 与其他条件 AND：id 命中但 name 不符 → 空
+  assert mock_db.get_test_group_list_page(GroupQuery(id=g1, name_like='g2')) == []
+  # item_count 不受影响
+  group_id2, _, _ = _make_group_with_item(mock_db)
+  row = mock_db.get_test_group_list_page(GroupQuery(id=group_id2))[0]
+  assert row['item_count'] == 1
+
+
 def test_enabled_group_summary(mock_db):
   assert mock_db.get_enabled_test_group_summary() is None
   group_id, _, _ = _make_group_with_item(mock_db)

@@ -43,7 +43,7 @@ dataManager webview 弹窗配套桥接/查询演进：列表筛选能力向 DB �
 
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
-| [data-manager-id-query-plan](v0_1_6/data-manager/data-manager-id-query-plan.md) | `lib/db/{api_data,test_group}.py` / `app_types` / `qt_win` / `QT_BRIDGE.md` / `tests` | `/mock_data/list`、`/mock_data/batch_delete`、`/test_group/page` 三协议增量 `id` 精确匹配参数（web 侧同批发布） | 待实施 |
+| [data-manager-id-query-plan](v0_1_6/data-manager/data-manager-id-query-plan.md) | `lib/db/{api_data,test_group}.py` / `app_types` / `qt_win` / `QT_BRIDGE.md` / `tests` | `/mock_data/list`、`/mock_data/batch_delete`、`/test_group/page` 三协议增量 `id` 精确匹配参数（web 侧同批发布） | 已实施 |
 
 ## v0_1_5/
 

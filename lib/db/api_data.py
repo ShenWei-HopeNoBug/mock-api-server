@@ -285,6 +285,7 @@ class ApiDataMixin:
     operator = query.get('operator')
     group_id = query.get('group_id')
     capture_session_id = query.get('capture_session_id')
+    api_id = query.get('id')
     if api_type is not None:
       where_clauses.append('type = ?')
       sql_params.append(api_type)
@@ -325,6 +326,9 @@ class ApiDataMixin:
     if capture_session_id:
       where_clauses.append('capture_session_id = ?')
       sql_params.append(capture_session_id)
+    if api_id:
+      where_clauses.append('id = ?')
+      sql_params.append(api_id)
     where_sql = (' WHERE ' + ' AND '.join(where_clauses)) if where_clauses else ''
     return where_sql, sql_params
 

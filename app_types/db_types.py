@@ -102,6 +102,7 @@ class ApiQuery(TypedDict, total=False):
   operator: Optional[str]  # 操作来源精确匹配，如 'USER' / 'MCP'
   group_id: Optional[str]  # 所属测试组 id 精确匹配，空字符串/None 不筛选
   capture_session_id: Optional[str]  # 抓包会话 id 精确匹配，空字符串/None 不筛选
+  id: Optional[str]  # api_data 行 id 精确匹配，空字符串/None 不筛选
 
 
 class ApiResponseUpdate(TypedDict):
@@ -304,6 +305,7 @@ class TestGroupQuery(TypedDict, total=False):
   """
   name_like: Optional[str]  # 组名称模糊查询，空字符串/None 不筛选
   enabled: Optional[bool]  # 是否启用，True 启用，False 停用，None 不筛选
+  id: Optional[str]  # 组 id 精确匹配，空字符串/None 不筛选
 
 
 class StaticData(TypedDict):
