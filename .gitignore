@@ -43,5 +43,6 @@ Thumbs.db
 /web
 /output.*
 /api_dict.json
-/appServer/*
+/appServer/static/web
+/appServer/static/web-v3
 /test.py

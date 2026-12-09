@@ -40,7 +40,7 @@
 - 操作系统：64 位 Windows 10 及以上（含 Windows 11）；不支持 Windows 7 / 8 / 8.1（Qt6/PySide6 最低要求 Windows 10）
 - Python 3.13+
 - [uv](https://docs.astral.sh/uv/)（依赖与环境管理，`pip install uv` 或 winget 安装）
-- 前端构建产物（可选）：数据管理界面（WebView 弹窗）依赖 `appServer/` 静态产物，由前端仓库 `mock-api-server-web-v3` 构建后拷贝至本目录；未提供时应用正常启动，仅数据管理弹窗无内容
+- 前端构建产物（可选）：数据管理界面（WebView 弹窗）依赖 `appServer/` 静态产物，由前端仓库 `mock-api-server-web-v3` 构建后拷贝至本目录；未提供时应用正常启动，仅数据管理弹窗无内容；`appServer/static/docs/mcp/` 为入库的 agent 文档源（MCP 工具 `get_mock_guide` 消费，随代码同版本分发）
 
 ## 快速开始
 
@@ -69,7 +69,7 @@ uv run python main.py
 | `qt_ui/` | 界面层：`.ui` 源文件 + `pyside6-uic` 生成物（不手改）+ 样式 |
 | `config/` | 常量、枚举、路由、菜单与工作文件定义 |
 | `schema/` | SQLite 建表脚本（按版本 `vN.sql`） |
-| `appServer/` | 前端构建产物目录（由 web-v3 仓库生成，不入库） |
+| `appServer/` | APP_SERVER 静态根：`static/web/`、`static/web-v3/` 为前端构建产物（web-v3 仓生成，不入库）；`static/docs/mcp/` 为入库的 agent 文档源 |
 | `docs/` | 项目文档总目录（plans / rules / reference / reports，地图见 `docs/README.md`） |
 | `resources/` | mitmproxy CA 证书压缩包等静态资源 |
 | `tools/` | 杂项工具脚本（ico 转换等） |

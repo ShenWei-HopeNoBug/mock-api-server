@@ -55,5 +55,6 @@ SCREAMING_SNAKE_CASE + `_DISCUSSION` 后缀命名。索引与约定见 [discussi
 - 新增**思维碰撞/方案讨论记录** → `discussions/`（SCREAMING_SNAKE_CASE + `_DISCUSSION` 后缀，约定见 discussions/README）；
   界限：reports 记对现状的评审结论/问题台账，discussions 记对未来的探索与取舍推理；
 - 新类别先在本文件登记再建子目录；
+- `appServer/static/docs/mcp/` 为 agent 运行时文档（MCP `get_mock_guide` 工具消费、APP_SERVER 静态路由可达），不属本目录五类体系；其内容随实现同批提交，约定见 `plans/v0_1_6/mcp/mcp-agent-guide-plan.md`；
 - `reports/` 为快照类台账：不改写既有报告内容，问题处理进展以文末新开「处理进展：日期」小节追加；
 - 文档变更按 `rules/git/COMMIT_MESSAGE.md` 以 `docs:` 类型提交。

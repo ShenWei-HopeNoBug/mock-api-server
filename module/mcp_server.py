@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 import asyncio
+import os
+import re
 from multiprocessing import Process
 from multiprocessing.queues import Queue
 from multiprocessing.synchronize import Event as EventType
@@ -10,6 +12,7 @@ from mcp.server import MCPServer
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+import app_env
 from app_types.db_types import (
   ApiDataDetail,
   ApiQuery,
@@ -35,10 +38,82 @@ from lib.logger_lib import MCP_LOGGER, configure_logging, get_log_queue
 # -------------------
 
 def _mcp_result(result: Dict[str, Any]) -> Dict[str, Any]:
-  """MCP 工具返回适配：DB OperationResult 在边界由 status_code 派生 success；非结果形态原样返回"""
+  """MCP 工具返回适配：DB OperationResult 在边界由 status_code 派生 success；
+  mutation 结果统一补 requires_restart（写库后需重启 mock 服务才命中）；非结果形态原样返回"""
   if not isinstance(result.get('status_code'), int):
-    return dict(result)
-  return {'success': result['status_code'] == BIZ_SUCCESS, **result}
+    return {**result, 'requires_restart': True}
+  return {'success': result['status_code'] == BIZ_SUCCESS, 'requires_restart': True, **result}
+
+
+# MCP 服务握手注入的 agent 引导说明（配合 get_mock_guide 工具与 docs/mcp 文档集）
+MCP_SERVER_INSTRUCTIONS = '''\
+本服务管理本地 HTTP mock 服务的接口数据。关键机制：
+- 命中 = (path, method, content-type) + params 的双重精确匹配；params 是匹配键而非示例。
+- url 域名不参与匹配；GET 的 params 来自 query；POST 按 content-type 取 body/form。
+- 同 (path,method,content-type) 桶内 params 未精确命中时 fallback 到末位记录；
+  遮蔽优先级 TEST_GROUP > USER > MCP > MITMPROXY。
+- 响应变体仅在请求带 Mock-Server-Device-Id 头时按绑定序依次命中。
+- 匹配表在 mock 服务启动时冻结：CRUD 仅写库，需用户在界面重启 mock 服务后生效。
+- appServer/static/docs/ 下文档为只读资源，禁止修改。
+约定：批量造数据前先 get_mock_guide('CRUD_GUIDE')；改完提示用户重启。
+'''
+
+# agent 文档目录（相对 app 根 cwd，与 AppServer.web_root 同口径）
+MCP_DOCS_DIR = './appServer/static/docs/mcp'
+
+
+# agent 文档目录绝对路径（惰性解析，cwd 口径与 AppServer.web_root 一致）
+def _guide_docs_root() -> str:
+  return os.path.abspath(MCP_DOCS_DIR)
+
+
+def _parse_guide_frontmatter(text: str) -> Dict[str, str]:
+  """解析 md 文件 frontmatter 的 name/description（白名单两键，不引 yaml 依赖）"""
+  meta: Dict[str, str] = {}
+  lines = text.splitlines()
+  if not lines or lines[0].strip() != '---':
+    return meta
+  for line in lines[1:]:
+    if line.strip() == '---':
+      break
+    m = re.match(r'^(name|description)\s*:\s*(.*)$', line)
+    if m:
+      meta[m.group(1)] = m.group(2).strip().strip('"\'')
+  return meta
+
+
+def _scan_guide_docs(docs_dir: str) -> Optional[List[Dict[str, str]]]:
+  """扫描文档目录生成条目清单；目录缺失返回 None（调用方转 error 响应）"""
+  if not os.path.isdir(docs_dir):
+    return None
+  docs: List[Dict[str, str]] = []
+  for file_name in sorted(os.listdir(docs_dir)):
+    if not file_name.endswith('.md'):
+      continue
+    file_path = os.path.join(docs_dir, file_name)
+    if not os.path.isfile(file_path):
+      continue
+    try:
+      with open(file_path, 'r', encoding='utf-8') as f:
+        meta = _parse_guide_frontmatter(f.read(2048))  # frontmatter 在文件头，只读前缀
+    except OSError:
+      meta = {}
+    docs.append({
+      'topic': file_name[:-3],
+      'name': meta.get('name', file_name[:-3]),
+      'description': meta.get('description', ''),
+      'file_name': file_name,
+      'file_path': os.path.abspath(file_path),
+    })
+  return docs
+
+
+def _normalize_guide_topic(topic: str) -> str:
+  """topic 归一化：接受 'match-mechanism' / 'Match_Mechanism.md' 等形态"""
+  normalized = topic.strip().upper().replace('-', '_')
+  if normalized.endswith('.MD'):
+    normalized = normalized[:-3]
+  return normalized
 
 
 class McpServer:
@@ -47,19 +122,107 @@ class McpServer:
       work_dir: str = '.',
       stop_event: Optional[EventType] = None,
       mcp_log: bool = True,
+      app_server_port: int = 5050,
+      mock_server_port: int = 5000,
   ) -> None:
     self.port: int = port
     self.work_dir: str = work_dir
     self.stop_event: Optional[EventType] = stop_event
     self.mcp_log: bool = mcp_log
+    # APP_SERVER 实际端口与 mock 服务端口：拼 get_mock_guide 文档 url / instructions 给出 mock 端点
+    self.app_server_port: int = app_server_port
+    self.mock_server_port: int = mock_server_port
     self._uvicorn_server: Optional[uvicorn.Server] = None
-    # MCP 服务实例（每个 McpServer 独享，避免多实例工具注册冲突）
-    self.mcp = MCPServer('mock-api-server')
+    # MCP 服务实例（每个 McpServer 独享，避免多实例工具注册冲突）；
+    # instructions 在 initialize 握手注入 client，零调用成本传达核心机制
+    self.mcp = MCPServer(
+      'mock-api-server',
+      instructions=MCP_SERVER_INSTRUCTIONS
+      + f'\n- mock 服务请求入口：http://127.0.0.1:{self.mock_server_port}/api/<path>（端口可在界面配置）',
+    )
     # 注册 MCP 工具（闭包捕获 self.work_dir 访问 DB）
     self._register_tools()
 
+  # get_mock_guide 的实现体：独立方法便于单测（工具闭包只做透传）
+  def _get_mock_guide(self, topic: Optional[str] = None) -> Dict[str, Any]:
+    docs_dir = _guide_docs_root()
+    docs = _scan_guide_docs(docs_dir)
+    if docs is None:
+      return {
+        'success': False,
+        'error': 'docs directory not found',
+        'expected_path': docs_dir,
+      }
+
+    base_url = app_env.MCP_DOCS_BASE_URL_TEMPLATE.format(port=self.app_server_port)
+    entries: List[Dict[str, str]] = [{
+      'topic': d['topic'],
+      'name': d['name'],
+      'description': d['description'],
+      'url': f"{base_url}/{d['file_name']}",
+      'file_path': d['file_path'],
+    } for d in docs]
+
+    if topic is None:
+      return {
+        'success': True,
+        'version': app_env.VERSION,
+        'docs_readonly': True,
+        'base_url': base_url,
+        'topics': entries,
+      }
+
+    normalized = _normalize_guide_topic(topic)
+    for d, entry in zip(docs, entries):
+      if _normalize_guide_topic(d['topic']) == normalized:
+        try:
+          with open(d['file_path'], 'r', encoding='utf-8') as f:
+            content = f.read()
+        except OSError as e:
+          return {'success': False, 'error': f'read doc failed: {e}', 'topic': normalized}
+        return {
+          'success': True,
+          'version': app_env.VERSION,
+          'docs_readonly': True,
+          **entry,
+          'content': content,
+        }
+    return {
+      'success': False,
+      'error': f"unknown topic '{topic}'",
+      'available_topics': [d['topic'] for d in docs],
+    }
+
   def _register_tools(self) -> None:
     """注册 MCP 工具，工具函数通过闭包捕获 self.work_dir 访问 DB"""
+
+    def get_mock_guide(
+        topic: Annotated[Optional[str], "文档主题（如 'MATCH_MECHANISM' / 'CRUD_GUIDE'）；为空返回文档索引"] = None,
+    ) -> Dict[str, Any]:
+      """
+      获取 mock-api-server 的 agent 使用文档（命中机制说明与 CRUD 配方）。
+
+      用途：mock 数据命中机制与参数语义不在工具签名里——创建覆盖边界的数据前，
+           先读本指南理解命中规则再动手。文档为只读资源，禁止修改。
+
+      场景：首次使用本工具集 / 造好的数据不命中 / 需要理解 params 匹配键语义 /
+           变体不生效时调用。
+
+      Args:
+        topic: 文档主题（可选）。可用值见无参返回的 topics 列表；
+               大小写与中横线/下划线写法均可（'match-mechanism' 等价 'MATCH_MECHANISM'）。
+               为空时返回文档索引（各篇主题与一句话说明）。
+
+      Returns:
+        无参：{"success", "version", "docs_readonly", "base_url",
+              "topics": [{"topic","name","description","url","file_path"}]}
+        带参：{"success","topic","name","description","url","file_path","content"}
+        文档可经 url（APP_SERVER 静态路由）、file_path（本地文件）、
+        content（内联全文）三通道获取，任一可用即可。
+      """
+      return self._get_mock_guide(topic)
+
+    self.mcp.add_tool(get_mock_guide)
 
     def get_api_detail(
         api_id: Annotated[str, "API 记录的唯一标识 ID"],
@@ -228,6 +391,7 @@ class McpServer:
 
       前置条件：需要先调用 list_mock_apis 获取 api_id。
       组合：修改后可调用 get_api_detail(api_id) 验证修改结果。
+      注意：修改仅入库，需重启 mock 服务后才在命中中生效。
 
       Args:
         api_id: 要修改的 API 记录 ID（必填）
@@ -272,7 +436,7 @@ class McpServer:
            response 变体。删除后该接口将不再提供 mock 服务。
 
       前置条件：需要先调用 list_mock_apis 获取 api_id。
-      注意：删除操作不可恢复，请确认后再调用。
+      注意：删除操作不可恢复，请确认后再调用；删除需重启 mock 服务后生效。
 
       Args:
         api_id: 要删除的 API 记录 ID（必填）
@@ -299,6 +463,7 @@ class McpServer:
       前置条件：需要先调用 list_mock_apis 获取 api_id。
       组合：复制成功后返回新 api_id，可调用 update_mock_api 修改配置，
            或调用 get_api_detail 查看详情。
+      注意：副本需重启 mock 服务且启用后才参与命中。
 
       Args:
         api_id: 要复制的 API 记录 ID（必填）
@@ -331,6 +496,11 @@ class McpServer:
       用途：在 mock 服务中新增一个接口配置，指定 URL、HTTP 方法、
            响应体等。创建后该接口即可被 mock 服务匹配并返回模拟响应。
            数据来源类型固定标记为 'MCP'，便于区分由 MCP 工具创建的数据。
+
+      机制要点：url 仅 path 参与匹配（域名剥离）；params 是命中匹配键而非示例，
+           需与客户端实际参数精确一致（GET 为 query dict，query/form 值为字符串）；
+           enabled=False 的记录不参与命中；写入仅入库，
+           需用户在界面重启 mock 服务后才生效（get_mock_guide 有完整机制文档）。
 
       组合：创建成功后返回 api_id，可调用 get_api_detail(api_id) 查看详情，
            或调用 update_mock_api(api_id, ...) 修改配置。
@@ -470,6 +640,11 @@ class McpServer:
            例如先创建一个成功变体，再创建一个错误变体，
            通过 enabled 切换当前使用哪个响应。
 
+      机制要点：变体仅在客户端请求带 Mock-Server-Device-Id 头时参与命中，
+           按绑定顺序依次返回并停在最后一个（不循环）；timeout 为
+           「距上次命中超过该值则序列重置回第一个」的 idle 重置窗，
+           不是响应延时；写入后需重启 mock 服务生效。
+
       Args:
         api_id: 所属 API 记录的 ID（必填）
         response: 变体响应体，JSON 字符串（可选，默认 '{}'）
@@ -514,6 +689,7 @@ class McpServer:
 
       前置条件：需要先调用 list_response_variants 获取 variant_id。
       组合：修改后可调用 list_response_variants(api_id) 验证修改结果。
+      注意：修改仅入库，需重启 mock 服务后才在命中中生效。
 
       Args:
         variant_id: 要修改的变体 ID（必填）
@@ -550,7 +726,7 @@ class McpServer:
            变体绑定列表中移除。删除后该变体将不再可用。
 
       前置条件：需要先调用 list_response_variants 获取 variant_id。
-      注意：删除操作不可恢复，请确认后再调用。
+      注意：删除操作不可恢复，请确认后再调用；删除需重启 mock 服务后生效。
 
       Args:
         variant_id: 要删除的变体 ID（必填）
@@ -576,6 +752,7 @@ class McpServer:
 
       场景：当多个接口需要相似的错误响应时，可以先在一个接口上配置好，
            再复制到其他接口，避免重复手动创建。
+           副本需重启 mock 服务且启用后才参与命中。
 
       Args:
         variant_id: 源变体 ID（必填）
@@ -710,7 +887,12 @@ def run_mcp_server(
   port = config.get('port', 8765)
   work_dir = config.get('work_dir', '.')
   mcp_log = config.get('mcp_log', True)
-  server = McpServer(port=port, work_dir=work_dir, stop_event=stop_event, mcp_log=mcp_log)
+  app_server_port = config.get('app_server_port', 5050)
+  mock_server_port = config.get('mock_server_port', 5000)
+  server = McpServer(
+    port=port, work_dir=work_dir, stop_event=stop_event, mcp_log=mcp_log,
+    app_server_port=app_server_port, mock_server_port=mock_server_port,
+  )
   server.start_server()
 
 

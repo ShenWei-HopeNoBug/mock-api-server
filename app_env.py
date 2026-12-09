@@ -32,3 +32,7 @@ APP_ICON = _resource_path('assets/app.ico')
 # 纯常量构建期固化、无运行时注入面；调试改动是单行 diff，提交前注意还原。
 WEBVIEW_BASE_URL_TEMPLATE = 'http://127.0.0.1:{port}/static/web-v3'
 # WEBVIEW_BASE_URL_TEMPLATE = 'http://localhost:3000'
+
+# MCP agent 文档 base url 模板：{port} 运行时替换为 APP_SERVER 实际端口。
+# 文档源入库于 appServer/static/docs/mcp/，由 APP_SERVER 静态路由提供访问。
+MCP_DOCS_BASE_URL_TEMPLATE = 'http://127.0.0.1:{port}/static/docs/mcp'

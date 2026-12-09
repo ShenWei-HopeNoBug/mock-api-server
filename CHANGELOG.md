@@ -8,11 +8,13 @@
 
 ### Added
 
+- MCP agent 引导体系：`appServer/static/docs/mcp/` 入库文档集（索引/命中机制/CRUD 配方/变体/生命周期 5 篇）+ `get_mock_guide` 工具（url/file_path/content 三通道）+ initialize `instructions` 注入 + 工具 docstring 机制摘要 + mutation 返回 `requires_restart` 标记
 - 工程文件补齐：MIT `LICENSE`、`CHANGELOG.md`、`.editorconfig`、`.python-version`
 - `pyproject.toml` 补充 `readme`/`license`/`authors` 元数据与 ruff lint 配置（`E4,E7,E9,F,I` 保守规则集）
 
 ### Changed
 
+- `.gitignore` 收窄 `/appServer/*` 为仅忽略 `static/web`、`static/web-v3` 产物目录：`static/docs/mcp/` agent 文档源转正入库
 - `.gitignore` 重写：移除 JS 模板残留，补齐 `.venv`、`*.pyc`、`.ruff_cache`、`.pytest_cache`、`mockServer.*.spec` 等 Python 产物忽略项
 - `README.md` 补充开发工作流命令一览
 - 日志统一：运行时 `print` 全部迁移至分域 logger（APP/MOCK/STATIC/CATCH/MCP/APPSRV/DB/DOWNLOAD），`error_catch` 记录完整堆栈，werkzeug access 日志降级

@@ -221,6 +221,7 @@ uv run pytest          # 全绿
 
 | 日期 | 步骤 | 结果 | 备注 |
 |---|---|---|---|
+| 2026-12-09 | `.gitignore` 收窄；`docs/mcp/` 5 篇文档；`app_env`/`mcp_server_types`/`app.py` 端口链；`mcp_server.py` instructions + `get_mock_guide` + docstring 增量 + `requires_restart`；`test_mcp_server.py` 22 用例；README/docs 地图/CHANGELOG 登记 | ruff 0 错误；pytest 288 passed / 1 skipped；真实目录端到端 guide 调用验证通过 | 未提交，待确认 |
 
 ## 13. 方案修正
 

@@ -850,6 +850,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       "port": self.mcp_server_port,
       "work_dir": self.work_dir,
       "mcp_log": app_env.MCP_LOG,
+      "app_server_port": self.app_sever_running_data.get('port', 5050),
+      "mock_server_port": self.server_port,
     }
     self._mcp_stop_event = Event()
     self._mcp_server_process = start_mcp_server(mcp_config, stop_event=self._mcp_stop_event)
