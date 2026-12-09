@@ -1,4 +1,4 @@
 # -*- coding: utf-8 -*-
-from qt_ui.common_style import DIALOG_BASE, button_group
+from qt_ui.common_style import CHECK_BOX, DIALOG_BASE, SPIN_BOX, button_group
 
-window = DIALOG_BASE + button_group('#confirmPushButton')
+window = DIALOG_BASE + button_group('#confirmPushButton') + SPIN_BOX + CHECK_BOX

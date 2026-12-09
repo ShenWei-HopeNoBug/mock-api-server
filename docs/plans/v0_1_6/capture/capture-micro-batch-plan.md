@@ -306,6 +306,13 @@ self.static_index: StaticIndexDict = {}
 - **测试**：`test_capture_consumers.py` 既有用例显式 `incremental_save=True` + 新增关态用例组（>阈值不写库/上限不生效/done() 全量入库/关态静态对称）；`test_request_catch.py` + 回落矩阵/关态静默忽略阈值/关态端到端
 - **验证**：`ruff check .` 归零；`pytest` 264 过 1 跳过全绿
 
+### 2026-01-21 弹窗新控件样式修复
+
+- 问题：新增 QCheckBox/QSpinBox 吃 Qt 默认 Windows 样式，与暖调主题脱节——`mitmproxy_config_win_style.py` 只拼了 `DIALOG_BASE + button_group`，未挂共享控件片段
+- 修复：`window` 追加 `SPIN_BOX + CHECK_BOX`（`common_style` 既有共享片段，与主面板数字框/复选框同 token 同源），单行改动零风险
+- 尺寸对齐主面板：控件行高 22/24→32（主面板 QSpinBox 固定 80×32、QCheckBox 高 32 的既有规格）；checkbox 加 PointingHandCursor、阈值 label 垂直居中
+- 验证：导入检查两片段已注入 `window`；`ruff check` 归零；`pytest` 264 过全绿
+
 ## 17. 方案修正
 
 > 增量追加，不改正文。
