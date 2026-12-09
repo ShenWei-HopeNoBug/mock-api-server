@@ -31,7 +31,7 @@
 
 **6. MCP 工具集**
 
-本地 MCP 服务向 Agent 暴露 mock 接口与响应变体的完整 CRUD 工具，另含变体跨接口复制能力。
+本地 MCP 服务向 Agent 暴露 23 个工具：mock 接口与响应变体完整 CRUD、测试组管理（建组/启用遮蔽/拷入）、agent 引导文档拉取与本地静态资源清单。接入方式与工具速查见 [MCP.md](MCP.md)。
 
 > 注：mock 数据在 mock 服务启动时加载为匹配映射，运行期间增删改 mock 数据需重启服务后生效。
 
@@ -117,6 +117,7 @@ uv add --dev <pkg>         # 新增开发依赖
 
 ## 文档
 
+- [MCP.md](MCP.md) —— MCP 服务接入方式与工具集速查
 - [docs/README.md](docs/README.md) —— 项目文档总地图（方案存档 / 规范 / 参考 / 报告四类）
 - [docs/reference/QT_BRIDGE.md](docs/reference/QT_BRIDGE.md) —— Qt Bridge 桥接协议分层说明
 - [docs/reports/PROJECT_REVIEW_REPORT.md](docs/reports/PROJECT_REVIEW_REPORT.md) —— 项目评审与复查记录（问题台账）
