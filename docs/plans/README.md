@@ -45,6 +45,14 @@ dataManager webview 弹窗配套桥接/查询演进：列表筛选能力向 DB �
 |---|---|---|---|
 | [data-manager-id-query-plan](v0_1_6/data-manager/data-manager-id-query-plan.md) | `lib/db/{api_data,test_group}.py` / `app_types` / `qt_win` / `QT_BRIDGE.md` / `tests` | `/mock_data/list`、`/mock_data/batch_delete`、`/test_group/page` 三协议增量 `id` 精确匹配参数（web 侧同批发布） | 已实施 |
 
+### mcp/
+
+MCP 服务的 agent 引导体系：入库文档集（`appServer/static/docs/mcp/`，APP_SERVER 静态路由可达）+ instructions/docstring/`get_mock_guide` 三层引导，治「agent 不懂命中机制乱造数据甚至逆向 exe」。
+
+| 文档 | 范围 | 说明 | 状态 |
+|---|---|---|---|
+| [mcp-agent-guide-plan](v0_1_6/mcp/mcp-agent-guide-plan.md) | `appServer/static/docs/mcp/`（新增）/ `module/mcp_server.py` / `app_env.py` / `app_types` / `qt_win/app.py` / `.gitignore` / `tests` | 5 篇机制/配方文档 + `get_mock_guide`（url/file_path/content 三通道）+ instructions 注入 + docstring 机制摘要 + `requires_restart`，防篡改走提示词约束 | 待实施 |
+
 ## v0_1_5/
 
 当前版本工作目录，按功能域分设子目录。
