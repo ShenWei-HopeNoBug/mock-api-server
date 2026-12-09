@@ -329,7 +329,77 @@ class TestInstructions:
     assert 'Mock-Server-Device-Id' in instructions
     assert 'CRUD_GUIDE' in instructions
     assert 'get_mock_guide' in instructions
+    assert 'list_mock_assets' in instructions
     assert '127.0.0.1:5123/api/' in instructions
 
   def test_instructions_constant(self):
     assert '只读' in MCP_SERVER_INSTRUCTIONS
+
+
+class TestListMockAssets:
+  """list_mock_assets：work_dir/static 顶层文件清单 + host 双口径"""
+
+  @staticmethod
+  def _populate(static_dir) -> None:
+    static_dir.mkdir(parents=True)
+    (static_dir / 'b.png').write_bytes(b'png')
+    (static_dir / 'a.mp4').write_bytes(b'mp4')
+    (static_dir / 'c.txt').write_text('x', encoding='utf-8')
+    (static_dir / '.hidden').write_text('x', encoding='utf-8')
+    sub = static_dir / 'sub'
+    sub.mkdir()
+    (sub / 'nested.png').write_bytes(b'nested')
+
+  def test_basic_listing(self, tool, tmp_path):
+    static_dir = tmp_path / 'static'
+    self._populate(static_dir)
+
+    r = tool('list_mock_assets')()
+    assert r['static_dir'] == str(static_dir)
+    assert r['total'] == 3 and r['truncated'] is False
+    assert [f['file_name'] for f in r['files']] == ['a.mp4', 'b.png', 'c.txt']
+    by_name = {f['file_name']: f for f in r['files']}
+    assert by_name['a.mp4']['kind'] == 'video' and by_name['a.mp4']['ext'] == '.mp4'
+    assert by_name['b.png']['kind'] == 'image' and by_name['b.png']['size'] == 3
+    assert by_name['c.txt']['kind'] == 'other'
+    # 隐藏文件与子目录文件均不列出（serve 端 basename 语义服务不到）
+    assert '.hidden' not in by_name and 'nested.png' not in by_name
+    assert r['usage_hint']
+
+  def test_host_default_and_lan(self, tool, tmp_path):
+    self._populate(tmp_path / 'static')
+    r = tool('list_mock_assets')()
+    assert r['base_url'] == 'http://127.0.0.1:5000/static'
+    assert all(f['url'].startswith(r['base_url']) for f in r['files'])
+    assert r['lan_base_url'].startswith('http://') and r['lan_base_url'].endswith(':5000/static')
+    assert '127.0.0.1' not in r['lan_base_url']
+
+    r_lan = tool('list_mock_assets')(use_lan_ip=True)
+    assert r_lan['base_url'] == r_lan['lan_base_url']
+    assert all(f['url'].startswith(r_lan['lan_base_url']) for f in r_lan['files'])
+
+  def test_kind_filter(self, tool, tmp_path):
+    self._populate(tmp_path / 'static')
+    assert [f['file_name'] for f in tool('list_mock_assets')(kind='image')['files']] == ['b.png']
+    assert [f['file_name'] for f in tool('list_mock_assets')(kind='video')['files']] == ['a.mp4']
+    assert [f['file_name'] for f in tool('list_mock_assets')(kind='other')['files']] == ['c.txt']
+
+  def test_empty_dir(self, tool, tmp_path):
+    (tmp_path / 'static').mkdir()
+    r = tool('list_mock_assets')()
+    assert r['files'] == [] and r['total'] == 0
+    assert r['static_dir'].endswith('static') and r['usage_hint']
+
+  def test_missing_dir(self, tool, tmp_work_dir):
+    r = tool('list_mock_assets')()
+    assert r['files'] == [] and r['total'] == 0 and r['truncated'] is False
+
+  def test_truncation(self, tool, tmp_path, monkeypatch):
+    import module.mcp_server as mcp_mod
+    static_dir = tmp_path / 'static'
+    static_dir.mkdir()
+    for i in range(3):
+      (static_dir / f'{i}.png').write_bytes(b'x')
+    monkeypatch.setattr(mcp_mod, 'MOCK_ASSETS_LIST_LIMIT', 2)
+    r = tool('list_mock_assets')()
+    assert r['total'] == 3 and r['truncated'] is True and len(r['files']) == 2

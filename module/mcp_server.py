@@ -35,9 +35,10 @@ from app_types.mcp_server_types import McpServerRunConfig
 from app_types.mcp_types import McpOperationResult, McpOperationResultWithOptionalId
 from config.enum import SERVER
 from config.enum.BIZ_CODE import BIZ_DATA_NOT_FOUND, BIZ_SUCCESS
+from config.work_file import STATIC_DIR
 from lib.db import MockDBCache
 from lib.logger_lib import MCP_LOGGER, configure_logging, get_log_queue
-from lib.utils_lib import JsonFormat
+from lib.utils_lib import JsonFormat, get_ip_address
 
 # -------------------
 # MCP 服务封装
@@ -60,6 +61,8 @@ MCP_SERVER_INSTRUCTIONS = '''\
   遮蔽优先级 TEST_GROUP > USER > MCP > MITMPROXY。
 - 响应变体仅在请求带 Mock-Server-Device-Id 头时按绑定序依次命中。
 - 测试组（TEST_GROUP）：启用组数据在同 key 处遮蔽 base；组管理与工作流见 get_mock_guide('TEST_GROUPS')。
+- 响应需图片/视频等静态资源时先调 list_mock_assets 取本地可用资源 URL
+  （默认 127.0.0.1，use_lan_ip 可切局域网地址），勿编造不可达外链。
 - 匹配表在 mock 服务启动时冻结：CRUD 仅写库，需用户在界面重启 mock 服务后生效。
 - appServer/static/docs/ 下文档为只读资源，禁止修改。
 约定：批量造数据前先 get_mock_guide('CRUD_GUIDE')；改完提示用户重启。
@@ -67,6 +70,36 @@ MCP_SERVER_INSTRUCTIONS = '''\
 
 # agent 文档目录（相对 app 根 cwd，与 AppServer.web_root 同口径）
 MCP_DOCS_DIR = './appServer/static/docs/mcp'
+
+# -------------------
+# list_mock_assets 静态资源清单工具配套
+# -------------------
+
+# work_dir 下静态资源目录名（与 mock 服务 static_url_path 同口径，serve 端 basename 语义只服务顶层文件）
+MOCK_ASSETS_DIR_NAME = STATIC_DIR.lstrip('/')
+
+# 资源 kind 分类扩展名（不解析内容，仅按扩展名粗分）
+MOCK_ASSET_IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico'}
+MOCK_ASSET_VIDEO_EXTS = {'.mp4', '.webm', '.mov', '.m4v', '.avi'}
+
+# 单次返回条目上限（下载抓包目录可能膨胀；total 仍报过滤后真实总数）
+MOCK_ASSETS_LIST_LIMIT = 500
+
+MOCK_ASSETS_USAGE_HINT = (
+  'mock 响应中的图片/视频请直接引用 url 字段（默认 127.0.0.1）；'
+  '消费端为手机等其他设备时改用 lan_base_url 拼接或重传 use_lan_ip=true。'
+  '也可写任意合法 URL，扩展名命中 include_files（默认图片系）时服务端按 basename 重写到本地；'
+  '视频扩展名默认不在重写名单，必须直写 url。目录为空时请将资源放入 static_dir。'
+)
+
+
+def _asset_kind(ext: str) -> str:
+  """静态资源按扩展名粗分 kind（image/video/other）"""
+  if ext in MOCK_ASSET_IMAGE_EXTS:
+    return 'image'
+  if ext in MOCK_ASSET_VIDEO_EXTS:
+    return 'video'
+  return 'other'
 
 
 # agent 文档目录绝对路径（惰性解析，cwd 口径与 AppServer.web_root 一致）
@@ -536,7 +569,8 @@ class McpServer:
       Args:
         url: 请求 URL
         method: HTTP 方法
-        response: 响应体，JSON 字符串或对象（可选，默认 '{}'）
+        response: 响应体，JSON 字符串或对象（可选，默认 '{}'）；
+                  含图片/视频等静态资源 URL 时先用 list_mock_assets 取本地可用地址
         params: 请求参数，JSON 字符串或对象（可选，默认 '{}'）
         enabled: 是否启用（可选，默认 True）
         timeout: 超时时间，毫秒，0 表示不限制（可选，默认 0）
@@ -687,7 +721,8 @@ class McpServer:
 
       Args:
         api_id: 所属 API 记录的 ID（必填）
-        response: 变体响应体，JSON 字符串（可选，默认 '{}'）
+        response: 变体响应体，JSON 字符串或对象（可选，默认 '{}'）；
+                  含图片/视频等静态资源 URL 时先用 list_mock_assets 取本地可用地址
         name: 变体名称（可选）
         enabled: 是否启用（可选，默认 True）
         timeout: 超时时间，毫秒，0 表示不限制（可选，默认 0）
@@ -1086,6 +1121,77 @@ class McpServer:
       return _mcp_result(db.copy_api_to_group(api_id, group_id, copy_variants=copy_variants, enabled=enabled, operator='MCP'))
 
     self.mcp.add_tool(copy_api_to_test_group)
+
+    def list_mock_assets(
+        kind: Annotated[Optional[str], "资源类型过滤：image/video/other；不传返回全部"] = None,
+        use_lan_ip: Annotated[
+          bool, "url 用局域网 IP 拼接（消费方是手机/其他设备时传 True）；默认 False 用 127.0.0.1"] = False,
+    ) -> Dict[str, Any]:
+      """
+      列出 mock 服务本地静态资源目录中可用的文件及可直接引用的 URL。
+
+      用途：造 mock 数据时，响应中的图片/视频等静态资源地址应从本工具的
+           返回清单中选取，不要编造不可达的外链地址。
+
+      机制要点：mock 服务将 work_dir/static/ 顶层文件 serve 在
+           http://<host>:<port>/static/<文件名>；仅顶层文件可被服务
+           （basename 语义），子目录内文件不在本列表。响应文本中扩展名命中
+           include_files 配置的 URL 会被服务端按 basename 重写到本地
+           static 目录；默认名单仅图片系扩展名，视频须直写 url。
+
+      组合：创建/更新 mock 数据前调用本工具获取可用资源 URL；
+           目录为空时按 static_dir 提示用户把资源文件放入该目录。
+
+      Args:
+        kind: 资源类型过滤（可选）：'image' / 'video' / 'other'，不传返回全部
+        use_lan_ip: url 用局域网 IP 拼接（可选，默认 False 用 127.0.0.1；
+                  消费方是手机等其他设备时传 True）
+
+      Returns:
+        dict:
+        - static_dir (str): 静态资源目录绝对路径
+        - base_url (str): 静态资源 URL 前缀（按 use_lan_ip 选择的 host）
+        - lan_base_url (str): 局域网 IP 前缀（无条件返回，供自助换算）
+        - total (int): 过滤后条目总数
+        - truncated (bool): files 是否被截断
+        - files (list): [{file_name, url, ext, size, kind}]
+        - usage_hint (str): 使用指引
+      """
+      static_dir = os.path.abspath(os.path.join(self.work_dir, MOCK_ASSETS_DIR_NAME))
+      host = get_ip_address() if use_lan_ip else '127.0.0.1'
+      base_url = f'http://{host}:{self.mock_server_port}{STATIC_DIR}'
+      lan_base_url = f'http://{get_ip_address()}:{self.mock_server_port}{STATIC_DIR}'
+
+      entries: List[Dict[str, Any]] = []
+      if os.path.isdir(static_dir):
+        for entry in os.scandir(static_dir):
+          try:
+            if entry.name.startswith('.') or not entry.is_file():
+              continue
+            ext = os.path.splitext(entry.name)[1].lower()
+            entry_kind = _asset_kind(ext)
+            if kind is not None and entry_kind != kind:
+              continue
+            size = entry.stat().st_size
+          except OSError:
+            continue
+          entries.append({'file_name': entry.name, 'ext': ext, 'size': size, 'kind': entry_kind})
+      entries.sort(key=lambda e: e['file_name'])
+      total = len(entries)
+      return {
+        'static_dir': static_dir,
+        'base_url': base_url,
+        'lan_base_url': lan_base_url,
+        'total': total,
+        'truncated': total > MOCK_ASSETS_LIST_LIMIT,
+        'files': [
+          {**item, 'url': f'{base_url}/{item["file_name"]}'}
+          for item in entries[:MOCK_ASSETS_LIST_LIMIT]
+        ],
+        'usage_hint': MOCK_ASSETS_USAGE_HINT,
+      }
+
+    self.mcp.add_tool(list_mock_assets)
 
   # 优雅关闭前的自定义清理逻辑
   async def _before_shutdown(self) -> None:

@@ -100,3 +100,6 @@ base 数据：
 - 有 enabled 变体且请求带 `Mock-Server-Device-Id` → 走变体序列（见 VARIANTS.md）
 - 否则 → 返回记录的 `response` 主响应
 - 延时：记录 `timeout > 0` 优先于全局 response_delay
+- 静态资源重写：响应文本中扩展名命中 `include_files` 配置的 URL 会被按 basename
+  重写为 `http://<host>:<port>/static/<file>` 指向本地 `work_dir/static`
+  （详见 [CRUD_GUIDE.md](CRUD_GUIDE.md) §9）

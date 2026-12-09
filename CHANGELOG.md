@@ -10,6 +10,7 @@
 
 - MCP agent 引导体系：`appServer/static/docs/mcp/` 入库文档集（索引/命中机制/CRUD 配方/变体/生命周期 5 篇）+ `get_mock_guide` 工具（url/file_path/content 三通道）+ initialize `instructions` 注入 + 工具 docstring 机制摘要 + mutation 返回 `requires_restart` 标记
 - 测试组 MCP 工具面：`list/get/create/update/delete/enable/disable` 测试组、`get_enabled_test_group` 探针、`copy_api_to_test_group`，`create_mock_api` 新增 `group_id`（组内直建，悬空组拒绝）、`list_mock_apis` 新增 `group_id` 过滤；文档集 +`TEST_GROUPS.md`
+- 静态资源造数引导：`list_mock_assets` 工具列 `work_dir/static` 可用文件与现成 URL（默认 `127.0.0.1`，`use_lan_ip` 切局域网），instructions/CRUD_GUIDE 配套引导防编造不可达图/视频外链
 - 工程文件补齐：MIT `LICENSE`、`CHANGELOG.md`、`.editorconfig`、`.python-version`
 - `pyproject.toml` 补充 `readme`/`license`/`authors` 元数据与 ruff lint 配置（`E4,E7,E9,F,I` 保守规则集）
 

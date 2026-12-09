@@ -75,6 +75,7 @@ create_mock_api(url='https://api.x.com/users', method='GET',
 | 改响应/参数 | `update_mock_api` / `update_response_variant` |
 | 清理 | `delete_mock_api`（级联删全部变体）/ `delete_response_variant` |
 | 复用 | `copy_mock_api`（副本 enabled=False 且无变体）/ `copy_response_variant` |
+| 取静态资源 | `list_mock_assets`（本地可用图片/视频清单与 URL，见 §9） |
 
 ## 8. 测试组内条目
 
@@ -83,3 +84,16 @@ create_mock_api(url='https://api.x.com/users', method='GET',
 直接建组内条目；`list_mock_apis(api_type='TEST_GROUP', group_id=<组id>)` 查单组
 清单。组本身的管理（建/启/停/拷入/删）用 `*_test_group` 工具集——详见
 [TEST_GROUPS.md](TEST_GROUPS.md)。
+
+## 9. 静态资源引用（图片/视频等）
+
+响应里需要图片/视频地址时，**先 `list_mock_assets()` 取本地可用资源**，不要编造
+不可达外链。两种写法：
+
+| 写法 | 说明 |
+|---|---|
+| **直写返回的 `url`（首选）** | `files[].url` 即 `http://127.0.0.1:<mock_port>/static/<file>`；消费端是手机等其他设备时用 `lan_base_url` 或传 `use_lan_ip=true` |
+| 写任意合法 URL（次选） | 响应返回前扩展名命中 `include_files`（默认仅 `.png/.jpg/.jpeg/.gif/.webp`）的 URL 会被按 basename 重写指向本地 static 目录——文件名必须真实存在，否则 404 |
+
+注意：视频扩展名默认**不在**重写名单，必须直写 `url`；仅 static 顶层文件可被
+服务（子目录文件不出现在清单）；清单为空时按 `static_dir` 提示用户放文件。

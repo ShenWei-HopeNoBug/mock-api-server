@@ -1,7 +1,7 @@
 # MCP 静态资源引导开发方案
 
 > 关联文档：[mcp-agent-guide-plan](mcp-agent-guide-plan.md)（引导体系，本方案为其下造数据 grounding 的补强）、[mcp-test-group-tools-plan](mcp-test-group-tools-plan.md)（同域工具面先例）
-> 状态：待实施
+> 状态：已实施
 > 范围：`module/mcp_server.py` / `appServer/static/docs/mcp/` / `tests/module/test_mcp_server.py` / `CHANGELOG.md`
 
 ## 1. 背景与范围
@@ -144,6 +144,7 @@ def list_mock_assets(
 
 | 日期 | 步骤 | 结果 | 备注 |
 |---|---|---|---|
+| 2026-12 | `list_mock_assets` 工具 + 常量/instructions/docstring + 6 组测试 + 文档三面 | ruff 0 错误；test_mcp_server.py 49 passed；全量 pytest 全绿 | —— |
 
 ## 11. 方案修正
 
