@@ -29,6 +29,7 @@ class GetMockDataPageParams(TypedDict, total=False):
   create_start_time: Optional[str]  # 创建时间区间起点，格式 'YYYY-MM-DD HH:MM:SS'，需与 create_end_time 同时传
   create_end_time: Optional[str]  # 创建时间区间终点，格式 'YYYY-MM-DD HH:MM:SS'，需与 create_start_time 同时传
   operator: Optional[str]  # 操作来源精确匹配，如 'USER' / 'MCP'，不传表示全部
+  capture_session_id: Optional[str]  # 抓包会话 id 精确匹配，不传表示全部
 
 
 class MockDataPageResult(TypedDict):
@@ -72,6 +73,7 @@ class BatchDeleteMockDataParams(TypedDict, total=False):
   create_start_time: Optional[str]
   create_end_time: Optional[str]
   operator: Optional[str]  # 操作来源精确匹配，如 'USER' / 'MCP'，不传表示不筛选
+  capture_session_id: Optional[str]  # 抓包会话 id 精确匹配，不传表示不筛选
 
 
 class AddMockDataParams(TypedDict, total=False):

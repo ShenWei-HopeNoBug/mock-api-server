@@ -313,6 +313,12 @@ self.static_index: StaticIndexDict = {}
 - 尺寸对齐主面板：控件行高 22/24→32（主面板 QSpinBox 固定 80×32、QCheckBox 高 32 的既有规格）；checkbox 加 PointingHandCursor、阈值 label 垂直居中
 - 验证：导入检查两片段已注入 `window`；`ruff check` 归零；`pytest` 264 过全绿
 
+### 2026-12-09 `capture_session_id` 桥接参数映射实施完成（§17 第二条落地）
+
+- `app_types/app_gui_types.py`：`GetMockDataPageParams`/`BatchDeleteMockDataParams` + `capture_session_id` 字段
+- `qt_win/mitmproxy_data_edit_dialog.py`：list/batch_delete 两 handler 的 query dict 各 +1 行映射
+- 验证：`ruff check` 归零；`pytest` 264 过全绿；web 侧同批见 `mock-api-server-web-v3` 仓 `docs/plans/v0_1_6/data-manager/capture-session-column-plan.md`
+
 ## 17. 方案修正
 
 > 增量追加，不改正文。
@@ -366,3 +372,13 @@ self.static_index: StaticIndexDict = {}
 - `.ui` 重生成 diff 全量重出，样式在外挂 `mitmproxy_config_win_style.py` 不受影响，diff 人工比对一轮；
 - 弹窗固定高度需同步调，否则新控件被裁；
 - 关态 `flush_batch_size` 非法值静默忽略——符合「关态阈值无意义」语义。
+
+### 2026-12-09 增补：`capture_session_id` dataManager 展示/筛选打通（跨仓联动）
+
+**动机**：列与 `ApiQuery` 过滤已就绪但 UI 不可见不可筛；桥接 params→query 映射未透传该字段。打通后「按会话圈选 + 批量删除一次烂抓包」UI 化兑现。
+
+**Qt 侧改动**（`qt_win/mitmproxy_data_edit_dialog.py`）：`_handle_get_mock_data_page` 与 `_handle_batch_delete_mock_data` 两个 query dict 各 +1 行 `'capture_session_id': params.get('capture_session_id') or None`（精确匹配，对齐既有 `or None` 风格）。DB/协议层零改动。
+
+**web 侧**（`mock-api-server-web-v3` 仓，方案文档 `docs/plans/v0_1_6/data-manager/capture-session-column-plan.md`）：`ApiData`/两个 Params 类型补字段、表格加「抓包会话」列（含 CopyIcon）、搜索表单加精确匹配筛选项、批量删除天然联动。同版本打包发布，无版本错位。
+
+**边界**：会话 id 创建后不可变，列只读、编辑表单不含该字段；空串行（非抓包/存量）显示「-」。

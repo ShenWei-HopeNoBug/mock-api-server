@@ -195,6 +195,7 @@ class MitmproxyDataEditDialog(QDialog):
       'create_start_time': params.get('create_start_time') or None,
       'create_end_time': params.get('create_end_time') or None,
       'operator': params.get('operator') or None,
+      'capture_session_id': params.get('capture_session_id') or None,
     }
     mock_db: MockDB = MockDBCache.get(self.work_dir)
 
@@ -242,6 +243,7 @@ class MitmproxyDataEditDialog(QDialog):
       'create_start_time': params.get('create_start_time') or None,
       'create_end_time': params.get('create_end_time') or None,
       'operator': params.get('operator') or None,
+      'capture_session_id': params.get('capture_session_id') or None,
     }
     return mock_db.batch_delete_api(query)
 
