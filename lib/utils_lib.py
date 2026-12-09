@@ -77,9 +77,9 @@ def create_timestamp(time_format: str = '%Y%m%d%H%M%S') -> str:
   return datetime.datetime.now().strftime(time_format)
 
 
-# 生成抓包会话 id：capture-时间戳-随机尾缀（可读可排序，尾缀防同秒重启撞名）
+# 生成抓包会话 id：capture-时间戳-8位随机尾缀（可读可排序，尾缀防同秒重启撞名）
 def generate_capture_session_id() -> str:
-  return 'capture-{}-{}'.format(create_timestamp('%Y%m%d-%H%M%S'), uuid.uuid4().hex[:4])
+  return 'capture-{}-{}'.format(create_timestamp('%Y%m%d-%H%M%S'), uuid.uuid4().hex[:8])
 
 
 # 获取链接的域名

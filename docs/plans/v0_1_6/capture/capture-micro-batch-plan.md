@@ -37,7 +37,7 @@
 | pending 上限 | 2000 unique key | flush 持续失败时的内存保险丝（最坏 ≈ 百 MB）；触顶仅丢新 key（已 pending 的 key 覆盖更新不占名额） |
 | 攒批阈值 | `flush_batch_size` 可配置，默认 20 | 损失窗口 ≤19 unique key（pending 按 key 去重，轮询接口只占一个名额）；大响应体场景可调 |
 | `session_id` 生成 | **父进程铸**，`MitmproxyRunConfig` 传入 | 父进程持有便于日志/UI 引用；子进程缺省自铸兜底（测试/直跑路径） |
-| `session_id` 形态 | `capture-YYYYMMDD-HHMMSS-xxxx` | 可读可排序；尾缀防同秒重启撞名 |
+| `session_id` 形态 | `capture-YYYYMMDD-HHMMSS-xxxxxxxx` | 可读可排序；8 位尾缀防同秒重启撞名 |
 | 行被删语义 | UPDATE missing → dead_keys → 后续命中丢弃 | 尊重显式删除意图；静态资源侧 static_index skip 天然兼容 |
 | flush 失败 | pending 整体保留下轮重试，不丢 | INSERT 提交即回填 key_index，重试时老 key 走 UPDATE，幂等不重复插 |
 
@@ -109,7 +109,7 @@ module/asyncio_mitmproxy_server.py mitmproxy_task
 ApiRecordConsumer / StaticAssetConsumer
 ```
 
-- `lib/utils_lib.py` 新增 `generate_capture_session_id()`：`capture-` + 本地时间戳 + 4 位随机尾缀；
+- `lib/utils_lib.py` 新增 `generate_capture_session_id()`：`capture-` + 本地时间戳 + 8 位随机尾缀；
 - 消费者在 `handle()` 组 record 时戳 `capture_session_id`——常量字段一次赋值全程生效，UPDATE 路径不触碰（创建后不可变）。
 
 ## 6. DB 层改动（`lib/db/`）
@@ -382,3 +382,15 @@ self.static_index: StaticIndexDict = {}
 **web 侧**（`mock-api-server-web-v3` 仓，方案文档 `docs/plans/v0_1_6/data-manager/capture-session-column-plan.md`）：`ApiData`/两个 Params 类型补字段、表格加「抓包会话」列（含 CopyIcon）、搜索表单加精确匹配筛选项、批量删除天然联动。同版本打包发布，无版本错位。
 
 **边界**：会话 id 创建后不可变，列只读、编辑表单不含该字段；空串行（非抓包/存量）显示「-」。
+
+### 2026-12-09 增补：`session_id` 随机尾缀 4 位 → 8 位
+
+**动机**：4 位 hex（65,536 空间）对「同秒重启抓包」撞名兜底偏弱，用户提出尾缀加长。
+
+**改动**：
+
+- `lib/utils_lib.py` `generate_capture_session_id()`：`uuid.uuid4().hex[:4]` → `[:8]`，形态 `capture-YYYYMMDD-HHMMSS-xxxxxxxx`（30 字符）；
+- `tests/lib/test_utils_lib.py` 形态断言正则 `[0-9a-f]{4}` → `{8}`；
+- 本文 §4 决策表/§5 形态描述同步更新（历史实施记录不涂改）。
+
+**影响面**：DB `TEXT` 列无长度约束；旧 4 位存量 id 与新 8 位共存，精确匹配筛选对长度无感，无迁移。web 侧「抓包会话」列宽 220px 下 30 字符经 `word-break` 折两行，与 40 字符 ID 列同表现，无代码改动。防撞空间 65,536 → ~42.9 亿。

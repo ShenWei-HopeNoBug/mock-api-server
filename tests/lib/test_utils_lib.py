@@ -44,8 +44,8 @@ def test_capture_session_id_format_and_unique():
   import re
 
   sid = generate_capture_session_id()
-  # capture-YYYYMMDD-HHMMSS-4位hex 形态：可读可排序
-  assert re.fullmatch(r'capture-\d{8}-\d{6}-[0-9a-f]{4}', sid)
+  # capture-YYYYMMDD-HHMMSS-8位hex 形态：可读可排序
+  assert re.fullmatch(r'capture-\d{8}-\d{6}-[0-9a-f]{8}', sid)
   assert generate_capture_session_id() != generate_capture_session_id()
 
 
