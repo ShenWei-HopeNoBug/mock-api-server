@@ -9,6 +9,7 @@ from config.enum.BIZ_CODE import BIZ_SUCCESS
 from module.mcp_server import (
   MCP_SERVER_INSTRUCTIONS,
   McpServer,
+  _jsonish_str,
   _mcp_result,
   _normalize_guide_topic,
   _parse_guide_frontmatter,
@@ -160,6 +161,67 @@ class TestMcpResult:
     result = _mcp_result({'foo': 'bar'})
     assert result['foo'] == 'bar'
     assert result['requires_restart'] is True
+
+
+class TestJsonishStr:
+  """_jsonish_str 归一化：dict/list 还原 JSON 字符串，str/None 透传"""
+
+  def test_str_passthrough(self):
+    assert _jsonish_str('{"a":1}') == '{"a":1}'
+
+  def test_dict_to_json_string(self):
+    assert _jsonish_str({'a': 1}) == '{"a": 1}'
+
+  def test_list_to_json_string(self):
+    assert _jsonish_str([1, 2]) == '[1, 2]'
+
+  def test_none_passthrough(self):
+    assert _jsonish_str(None) is None
+
+
+class TestJsonValueArgs:
+  """SDK pre_parse_json 边界回归：非 str 注解字段收到的 JSON 形字符串会被
+  预解析成 dict/list 再校验（Optional[str] 声明会因 input_type=dict 被拒）；
+  JsonValue 注解保证字符串与对象两种输入都通过参数校验"""
+
+  @staticmethod
+  def _validate(tool_name: str, args: dict) -> dict:
+    tool = McpServer().mcp._tool_manager.get_tool(tool_name)
+    return tool.fn_metadata.validate_arguments(args)
+
+  def test_update_mock_api_response_json_string(self):
+    # 复现历史 bug：JSON 字符串经 pre_parse 成 dict，校验不得再失败
+    out = self._validate('update_mock_api', {'api_id': 'x', 'response': '{"a": 1}'})
+    assert out['response'] == {'a': 1}
+
+  def test_update_mock_api_response_dict(self):
+    out = self._validate('update_mock_api', {'api_id': 'x', 'response': {'a': 1}})
+    assert out['response'] == {'a': 1}
+
+  def test_update_mock_api_params_json_string(self):
+    out = self._validate('update_mock_api', {'api_id': 'x', 'params': '{"p": "1"}'})
+    assert out['params'] == {'p': '1'}
+
+  def test_update_response_variant_response_json_string(self):
+    out = self._validate('update_response_variant', {'variant_id': 'v', 'response': '{"ok": true}'})
+    assert out['response'] == {'ok': True}
+
+  def test_create_mock_api_dict_params(self):
+    out = self._validate('create_mock_api', {'url': 'u', 'method': 'GET', 'params': {'p': '1'}})
+    assert out['params'] == {'p': '1'}
+
+  def test_create_response_variant_response_dict(self):
+    out = self._validate('create_response_variant', {'api_id': 'x', 'response': {'e': 1}})
+    assert out['response'] == {'e': 1}
+
+  def test_list_mock_apis_response_like_json_string(self):
+    out = self._validate('list_mock_apis', {'response_like': '{"code": 0}'})
+    assert out['response_like'] == {'code': 0}
+
+  def test_plain_str_fields_unaffected(self):
+    # 纯字符串字段不受 pre_parse 影响：普通字符串原样通过
+    out = self._validate('update_mock_api', {'api_id': 'x', 'response': 'plain text'})
+    assert out['response'] == 'plain text'
 
 
 class TestInstructions:

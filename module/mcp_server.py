@@ -5,7 +5,7 @@ import re
 from multiprocessing import Process
 from multiprocessing.queues import Queue
 from multiprocessing.synchronize import Event as EventType
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional, Union
 
 import uvicorn
 from mcp.server import MCPServer
@@ -32,6 +32,7 @@ from config.enum import SERVER
 from config.enum.BIZ_CODE import BIZ_SUCCESS
 from lib.db import MockDBCache
 from lib.logger_lib import MCP_LOGGER, configure_logging, get_log_queue
+from lib.utils_lib import JsonFormat
 
 # -------------------
 # MCP 服务封装
@@ -114,6 +115,20 @@ def _normalize_guide_topic(topic: str) -> str:
   if normalized.endswith('.MD'):
     normalized = normalized[:-3]
   return normalized
+
+
+# JSON 内容参数的可接收形态：字符串或对象。
+# SDK pre_parse_json 会对「annotation 非 str」的字段把收到的 JSON 形字符串预解析成
+# dict/list 再交 pydantic 校验——Optional[str] 字段声明 str 会因输入变 dict 被拒；
+# 声明为 Union 后 dict/list 合法进入函数体，再由 _jsonish_str 还原成 JSON 字符串
+JsonValue = Union[str, Dict[str, Any], List[Any]]
+
+
+def _jsonish_str(value: Optional[JsonValue]) -> Optional[str]:
+  """dict/list 归一化为 JSON 字符串；str/None 原样透传"""
+  if value is None or isinstance(value, str):
+    return value
+  return JsonFormat.dumps(value)
 
 
 class McpServer:
@@ -271,8 +286,8 @@ class McpServer:
         api_type: Annotated[
           Optional[str], "数据来源类型精确匹配，'USER'(手动创建) / 'MITMPROXY'(抓包导入) / 'MCP'(MCP工具创建)"] = None,
         enabled: Annotated[Optional[bool], "按启用状态筛选，True 仅启用、False 仅禁用、None 不筛选"] = None,
-        response_like: Annotated[Optional[str], "按响应体内容模糊搜索"] = None,
-        params_like: Annotated[Optional[str], "按请求参数内容模糊搜索"] = None,
+        response_like: Annotated[Optional[JsonValue], "按响应体内容模糊搜索"] = None,
+        params_like: Annotated[Optional[JsonValue], "按请求参数内容模糊搜索"] = None,
         request_content_type: Annotated[Optional[
           str], "请求 content-type 枚举值精确匹配，可选值: 'NONE' / 'APPLICATION_JSON' / 'MULTIPART_FORM_DATA' / 'APPLICATION_X_WWW_FORM_URLENCODED'"] = None,
         page_num: Annotated[int, "页码（从 1 开始），默认 1"] = 1,
@@ -336,9 +351,9 @@ class McpServer:
       if enabled is not None:
         query['enabled'] = enabled
       if response_like is not None:
-        query['response_like'] = response_like
+        query['response_like'] = _jsonish_str(response_like)
       if params_like is not None:
-        query['params_like'] = params_like
+        query['params_like'] = _jsonish_str(params_like)
       if request_content_type is not None:
         query['request_content_type'] = request_content_type
 
@@ -376,8 +391,8 @@ class McpServer:
         api_id: Annotated[str, "要修改的 API 记录 ID（必填），可通过 list_mock_apis 获取"],
         url: Annotated[Optional[str], "新的请求 URL"] = None,
         method: Annotated[Optional[str], "新的 HTTP 方法，仅支持 'GET' 或 'POST'"] = None,
-        response: Annotated[Optional[str], "新的响应体，JSON 字符串"] = None,
-        params: Annotated[Optional[str], "新的请求参数，JSON 字符串"] = None,
+        response: Annotated[Optional[JsonValue], "新的响应体，JSON 字符串或对象"] = None,
+        params: Annotated[Optional[JsonValue], "新的请求参数，JSON 字符串或对象"] = None,
         enabled: Annotated[Optional[bool], "是否启用，True 启用 False 禁用"] = None,
         timeout: Annotated[Optional[int], "超时时间（毫秒），0 表示不限制"] = None,
         request_content_type: Annotated[Optional[
@@ -397,8 +412,8 @@ class McpServer:
         api_id: 要修改的 API 记录 ID（必填）
         url: 新的请求 URL（可选）
         method: 新的 HTTP 方法（可选）
-        response: 新的响应体，JSON 字符串（可选）
-        params: 新的请求参数，JSON 字符串（可选）
+        response: 新的响应体，JSON 字符串或对象（可选）
+        params: 新的请求参数，JSON 字符串或对象（可选）
         enabled: 是否启用（可选）
         timeout: 超时时间，毫秒，0 表示不限制（可选）
         request_content_type: 新的请求 content-type 枚举值（可选）；GET 请求固定为 'NONE'
@@ -412,9 +427,9 @@ class McpServer:
       if method is not None:
         record['method'] = method
       if response is not None:
-        record['response'] = response
+        record['response'] = _jsonish_str(response)
       if params is not None:
-        record['params'] = params
+        record['params'] = _jsonish_str(params)
       if enabled is not None:
         record['enabled'] = enabled
       if timeout is not None:
@@ -483,8 +498,8 @@ class McpServer:
     def create_mock_api(
         url: Annotated[str, "请求 URL，如 'https://api.example.com/users'"],
         method: Annotated[str, "HTTP 方法，仅支持 'GET' 或 'POST'"],
-        response: Annotated[str, "响应体，JSON 字符串，如 '{\"code\":0,\"data\":[]}'"] = '{}',
-        params: Annotated[str, "请求参数，JSON 字符串，如 '{\"page\":\"1\"}'，GET 请求可传 '{}'"] = '{}',
+        response: Annotated[JsonValue, "响应体，JSON 字符串或对象，如 '{\"code\":0,\"data\":[]}'"] = '{}',
+        params: Annotated[JsonValue, "请求参数，JSON 字符串或对象，如 '{\"page\":\"1\"}'，GET 请求可传 '{}'"] = '{}',
         enabled: Annotated[bool, "是否启用，True 启用 False 禁用"] = True,
         timeout: Annotated[int, "超时时间（毫秒），0 表示不限制"] = 0,
         request_content_type: Annotated[
@@ -508,8 +523,8 @@ class McpServer:
       Args:
         url: 请求 URL
         method: HTTP 方法
-        response: 响应体，JSON 字符串（可选，默认 '{}'）
-        params: 请求参数，JSON 字符串（可选，默认 '{}'）
+        response: 响应体，JSON 字符串或对象（可选，默认 '{}'）
+        params: 请求参数，JSON 字符串或对象（可选，默认 '{}'）
         enabled: 是否启用（可选，默认 True）
         timeout: 超时时间，毫秒，0 表示不限制（可选，默认 0）
         request_content_type: 请求 content-type 枚举值（可选，默认 'NONE'）；GET 请求固定为 'NONE'，POST 请求可传 'APPLICATION_JSON' / 'MULTIPART_FORM_DATA' / 'APPLICATION_X_WWW_FORM_URLENCODED'
@@ -526,8 +541,8 @@ class McpServer:
         'operator': 'MCP',
         'url': url,
         'method': method,
-        'response': response,
-        'params': params,
+        'response': _jsonish_str(response),
+        'params': _jsonish_str(params),
         'enabled': enabled,
         'timeout': timeout,
         'request_content_type': request_content_type,
@@ -543,7 +558,7 @@ class McpServer:
         api_id: Annotated[str, "所属 API 记录的 ID（必填），可通过 list_mock_apis 获取"],
         enabled: Annotated[Optional[bool], "按启用状态筛选，True 仅启用、False 仅禁用、None 不筛选"] = None,
         name_like: Annotated[Optional[str], "按变体名称模糊搜索"] = None,
-        response_like: Annotated[Optional[str], "按响应体内容模糊搜索"] = None,
+        response_like: Annotated[Optional[JsonValue], "按响应体内容模糊搜索"] = None,
         page_num: Annotated[int, "页码（从 1 开始），默认 1"] = 1,
         page_size: Annotated[int, "每页条数，默认 20，最大 100"] = 20,
     ) -> PaginatedVariantList:
@@ -591,7 +606,7 @@ class McpServer:
       if name_like is not None:
         query['name_like'] = name_like
       if response_like is not None:
-        query['response_like'] = response_like
+        query['response_like'] = _jsonish_str(response_like)
 
       page_num = max(1, page_num)
       page_size = max(1, min(page_size, 100))
@@ -624,7 +639,7 @@ class McpServer:
 
     def create_response_variant(
         api_id: Annotated[str, "所属 API 记录的 ID（必填），可通过 list_mock_apis 获取"],
-        response: Annotated[str, "变体响应体，JSON 字符串，如 '{\"code\":-1,\"msg\":\"error\"}'"] = '{}',
+        response: Annotated[JsonValue, "变体响应体，JSON 字符串或对象，如 '{\"code\":-1,\"msg\":\"error\"}'"] = '{}',
         name: Annotated[Optional[str], "变体名称，如 '成功响应'/'错误响应'/'超时响应'"] = None,
         enabled: Annotated[bool, "是否启用，True 启用 False 禁用"] = True,
         timeout: Annotated[int, "超时时间（毫秒），0 表示不限制"] = 0,
@@ -661,7 +676,7 @@ class McpServer:
       """
       record: ApiResponseVariantInsertRecord = {
         'api_data_id': api_id,
-        'response': response,
+        'response': _jsonish_str(response),
         'enabled': enabled,
         'timeout': timeout,
         'operator': 'MCP',
@@ -677,7 +692,7 @@ class McpServer:
     def update_response_variant(
         variant_id: Annotated[str, "要修改的变体 ID（必填），可通过 list_response_variants 获取"],
         name: Annotated[Optional[str], "新的变体名称"] = None,
-        response: Annotated[Optional[str], "新的响应体，JSON 字符串"] = None,
+        response: Annotated[Optional[JsonValue], "新的响应体，JSON 字符串或对象"] = None,
         enabled: Annotated[Optional[bool], "是否启用，True 启用 False 禁用"] = None,
         timeout: Annotated[Optional[int], "超时时间（毫秒），0 表示不限制"] = None,
     ) -> McpOperationResult:
@@ -694,7 +709,7 @@ class McpServer:
       Args:
         variant_id: 要修改的变体 ID（必填）
         name: 新的变体名称（可选）
-        response: 新的响应体，JSON 字符串（可选）
+        response: 新的响应体，JSON 字符串或对象（可选）
         enabled: 是否启用（可选）
         timeout: 超时时间，毫秒，0 表示不限制（可选）
 
@@ -706,7 +721,7 @@ class McpServer:
       if name is not None:
         record['name'] = name
       if response is not None:
-        record['response'] = response
+        record['response'] = _jsonish_str(response)
       if enabled is not None:
         record['enabled'] = enabled
       if timeout is not None:

@@ -22,8 +22,8 @@ description: mock-api-server MCP 工具参数语义与边界数据集配方 CRUD
 |---|---|
 | `url` | 只取 path 参与匹配；域名可填真实地址便于辨识，不影响命中 |
 | `method` | `GET` / `POST` |
-| `params` | **期望客户端携带的参数** JSON 字符串：GET→query dict；POST→按 ct 对应的 body/form dict；query/form 值写字符串（`{"page":"1"}` 不是 `{"page":1}`） |
-| `response` | 响应体 JSON 字符串 |
+| `params` | **期望客户端携带的参数**（JSON 字符串或对象均可）：GET→query dict；POST→按 ct 对应的 body/form dict；query/form 值写字符串（`{"page":"1"}` 不是 `{"page":1}`） |
+| `response` | 响应体（JSON 字符串或对象均可） |
 | `enabled` | `False` 的记录不进匹配 map，等于不存在 |
 | `timeout` | 该记录的响应延时（毫秒），0 不限；>0 时优先于全局延时 |
 | `request_content_type` | 必须与客户端实际 Content-Type 归一化结果一致；GET 固定 `NONE` |
