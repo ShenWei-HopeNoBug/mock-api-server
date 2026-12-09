@@ -37,6 +37,14 @@
 |---|---|---|---|
 | [webview-base-url-plan](v0_1_6/webview/webview-base-url-plan.md) | `app_env.py` / `lib/webview_lib.py` / `qt_win` 两弹窗 / `QT_BRIDGE.md` / `tests` | base url 模板常量（`{port}` 占位）+ `resolve_webview_url` 单点解析，dev server 联调改单行常量，单 commit | 已实施 |
 
+### data-manager/
+
+dataManager webview 弹窗配套桥接/查询演进：列表筛选能力向 DB 查询层的协议化扩展。web 侧 UI 方案见 `mock-api-server-web-v3` 仓对应目录。
+
+| 文档 | 范围 | 说明 | 状态 |
+|---|---|---|---|
+| [data-manager-id-query-plan](v0_1_6/data-manager/data-manager-id-query-plan.md) | `lib/db/{api_data,test_group}.py` / `app_types` / `qt_win` / `QT_BRIDGE.md` / `tests` | `/mock_data/list`、`/mock_data/batch_delete`、`/test_group/page` 三协议增量 `id` 精确匹配参数（web 侧同批发布） | 待实施 |
+
 ## v0_1_5/
 
 当前版本工作目录，按功能域分设子目录。
