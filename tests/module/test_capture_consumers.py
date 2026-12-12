@@ -1,15 +1,17 @@
 # -*- coding: utf-8 -*-
 import json
+import queue
 
 import pytest
 
 import module.capture_consumers as consumers_module
 from app_types.db_types import ApiQuery, ApiRecord
-from app_types.mitmproxy_types import CapturePhase
+from app_types.mitmproxy_types import CapturePhase, CaptureRule
 from config.enum.BIZ_CODE import BIZ_SUCCESS
 from module.capture_consumers import (
   ApiRecordConsumer,
   FlowDispatcher,
+  RuleMatchConsumer,
   StaticAssetConsumer,
 )
 
@@ -395,6 +397,164 @@ class TestFlowDispatcher:
     d = FlowDispatcher([_BadFlush(), _SpyConsumer('good', order)])
     d.flush_all()
     assert order == ['flush:good']
+
+
+def _watch_rule(rule_id: str = 'test.rule', **trigger_over) -> CaptureRule:
+  """构造单条测试触发规则：trigger 按需覆盖"""
+  return {
+    'id': rule_id,
+    'name': '测试规则',
+    'enabled': True,
+    'trigger': {
+      'source': 'capture',
+      'method': [],
+      'url_pattern': r'api\.example\.com',
+      'response_status': 200,
+      **trigger_over,
+    },
+    'event': {'type': 'test.hit', 'description': '测试事件'},
+    'dispatch': {'cooldown_seconds': 0},
+  }
+
+
+class TestRuleMatchConsumer:
+  def test_hit_emits_event(self, make_flow):
+    q = queue.Queue()
+    c = RuleMatchConsumer(rules=[_watch_rule()], event_queue=q, session_id='s1')
+    c.handle(CapturePhase.RESPONSE, make_flow('https://api.example.com/u'))
+    item = q.get_nowait()
+    assert item['event_type'] == 'test.hit'
+    assert item['rule_id'] == 'test.rule'
+    assert item['rule_name'] == '测试规则'
+    assert item['session_id'] == 's1'
+    assert item['method'] == 'GET'
+    assert item['url'] == 'https://api.example.com/u'
+    assert item['status_code'] == 200
+    assert item['dedupe_key']
+    assert item['suppressed_count'] == 0
+    assert item['hit_at']
+    assert q.empty()
+
+  def test_miss_no_event(self, make_flow):
+    q = queue.Queue()
+    c = RuleMatchConsumer(rules=[_watch_rule()], event_queue=q)
+    c.handle(CapturePhase.RESPONSE, make_flow('https://other.example.com/u'))
+    assert q.empty()
+
+  def test_request_phase_ignored(self, make_flow):
+    q = queue.Queue()
+    c = RuleMatchConsumer(rules=[_watch_rule()], event_queue=q)
+    c.handle(CapturePhase.REQUEST, make_flow('https://api.example.com/u'))
+    assert q.empty()
+
+  def test_no_response_ignored(self, make_flow):
+    q = queue.Queue()
+    c = RuleMatchConsumer(rules=[_watch_rule()], event_queue=q)
+    c.handle(CapturePhase.RESPONSE, make_flow('https://api.example.com/u', resp_body=None))
+    assert q.empty()
+
+  def test_disabled_rule_skipped(self, make_flow):
+    q = queue.Queue()
+    rule = _watch_rule()
+    rule['enabled'] = False
+    c = RuleMatchConsumer(rules=[rule], event_queue=q)
+    c.handle(CapturePhase.RESPONSE, make_flow('https://api.example.com/u'))
+    assert q.empty()
+
+  def test_multi_rules_multi_events(self, make_flow):
+    # 一 flow 多规则命中产多事件；dedupe_key 含 rule_id 不跨规则折叠
+    q = queue.Queue()
+    c = RuleMatchConsumer(
+      rules=[_watch_rule('rule.a'), _watch_rule('rule.b')], event_queue=q)
+    c.handle(CapturePhase.RESPONSE, make_flow('https://api.example.com/u'))
+    items = [q.get_nowait(), q.get_nowait()]
+    assert {i['rule_id'] for i in items} == {'rule.a', 'rule.b'}
+    assert items[0]['dedupe_key'] != items[1]['dedupe_key']
+
+  def test_cooldown_suppress_then_flush_counts(self, make_flow):
+    # 窗口内重复命中只计数不 emit；flush() 补发残余，计数带出
+    q = queue.Queue()
+    rule = _watch_rule()
+    rule['dispatch'] = {'cooldown_seconds': 3600}
+    c = RuleMatchConsumer(rules=[rule], event_queue=q)
+    flow = make_flow('https://api.example.com/u')
+    c.handle(CapturePhase.RESPONSE, flow)
+    c.handle(CapturePhase.RESPONSE, flow)
+    c.handle(CapturePhase.RESPONSE, flow)
+    first = q.get_nowait()
+    assert first['suppressed_count'] == 0
+    assert q.empty()
+    c.flush()
+    resent = q.get_nowait()
+    assert resent['dedupe_key'] == first['dedupe_key']
+    assert resent['suppressed_count'] == 2
+    assert q.empty()
+
+  def test_cooldown_emit_after_window_carries_backlog(self, make_flow):
+    # 出窗后命中 emit，suppressed_count 带出窗口内积压
+    q = queue.Queue()
+    rule = _watch_rule()
+    rule['dispatch'] = {'cooldown_seconds': 60}
+    c = RuleMatchConsumer(rules=[rule], event_queue=q)
+    flow = make_flow('https://api.example.com/u')
+    c.handle(CapturePhase.RESPONSE, flow)
+    c.handle(CapturePhase.RESPONSE, flow)
+    # 手动回拨 emit 时钟模拟窗口过期
+    key = next(iter(c.last_emit_at))
+    c.last_emit_at[key] -= 120
+    c.handle(CapturePhase.RESPONSE, flow)
+    items = [q.get_nowait(), q.get_nowait()]
+    assert items[1]['suppressed_count'] == 1
+    assert c.suppressed_payloads == {}
+
+  def test_cooldown_zero_always_emits(self, make_flow):
+    q = queue.Queue()
+    c = RuleMatchConsumer(rules=[_watch_rule()], event_queue=q)
+    flow = make_flow('https://api.example.com/u')
+    c.handle(CapturePhase.RESPONSE, flow)
+    c.handle(CapturePhase.RESPONSE, flow)
+    assert q.qsize() == 2
+
+  def test_distinct_dedupe_keys_independent_cooldown(self, make_flow):
+    # 不同 dedupe_key（不同 url）不互相抑制
+    q = queue.Queue()
+    rule = _watch_rule()
+    rule['dispatch'] = {'cooldown_seconds': 3600}
+    c = RuleMatchConsumer(rules=[rule], event_queue=q)
+    c.handle(CapturePhase.RESPONSE, make_flow('https://api.example.com/u1'))
+    c.handle(CapturePhase.RESPONSE, make_flow('https://api.example.com/u2'))
+    assert q.qsize() == 2
+
+  def test_queue_full_drops_and_counts(self, make_flow):
+    q = queue.Queue(maxsize=1)
+    q.put_nowait({'occupier': True})
+    c = RuleMatchConsumer(rules=[_watch_rule()], event_queue=q)
+    c.handle(CapturePhase.RESPONSE, make_flow('https://api.example.com/u'))
+    assert c.dropped_count == 1
+    assert q.qsize() == 1
+
+  def test_none_queue_no_crash(self, make_flow):
+    c = RuleMatchConsumer(rules=[_watch_rule()], event_queue=None)
+    c.handle(CapturePhase.RESPONSE, make_flow('https://api.example.com/u'))
+    c.flush()
+
+  def test_params_in_payload(self, make_flow):
+    q = queue.Queue()
+    c = RuleMatchConsumer(rules=[_watch_rule()], event_queue=q)
+    c.handle(CapturePhase.RESPONSE, make_flow('https://api.example.com/u?b=2&a=1'))
+    item = q.get_nowait()
+    assert json.loads(item['params_trunc']) == {'a': '1', 'b': '2'}
+
+  def test_binary_response_excerpt_empty(self, make_flow):
+    q = queue.Queue()
+    c = RuleMatchConsumer(rules=[_watch_rule()], event_queue=q)
+    c.handle(CapturePhase.RESPONSE, make_flow(
+      'https://api.example.com/u', resp_body=b'\x89PNG\r\n',
+      resp_headers={'Content-Type': 'image/png'}))
+    item = q.get_nowait()
+    assert item['resp_excerpt'] == ''
+    assert item['resp_size'] == 6
+    assert item['resp_md5']
 
 
 # BIZ_SUCCESS 引用防误删（批量结果判定依赖该常量）

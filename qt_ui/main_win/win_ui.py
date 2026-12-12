@@ -208,6 +208,13 @@ class Ui_MainWindow(object):
 
         self.catchTitleRow.addWidget(self.managedBrowserStatusLabel)
 
+        self.watchHitStatusLabel = QLabel(self.cardCatch)
+        self.watchHitStatusLabel.setObjectName(u"watchHitStatusLabel")
+        self.watchHitStatusLabel.setFont(font)
+        self.watchHitStatusLabel.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
+
+        self.catchTitleRow.addWidget(self.watchHitStatusLabel)
+
 
         self.cardCatchLayout.addLayout(self.catchTitleRow)
 
@@ -328,6 +335,7 @@ class Ui_MainWindow(object):
         self.staticDownloadButton.setText(QCoreApplication.translate("MainWindow", u"\u9759\u6001\u8d44\u6e90\u4e0b\u8f7d", None))
         self.label_5.setText(QCoreApplication.translate("MainWindow", u"\u6293\u5305\u914d\u7f6e", None))
         self.managedBrowserStatusLabel.setText(QCoreApplication.translate("MainWindow", u"\u6258\u7ba1\u6d4f\u89c8\u5668\uff1a\u672a\u542f\u52a8", None))
+        self.watchHitStatusLabel.setText(QCoreApplication.translate("MainWindow", u"\u76d1\u63a7\u4e2d", None))
         self.label_3.setText(QCoreApplication.translate("MainWindow", u"\u7aef\u53e3\u53f7\uff1a", None))
         self.reopenManagedBrowserButton.setText(QCoreApplication.translate("MainWindow", u"\u91cd\u5f00\u6d4f\u89c8\u5668", None))
         self.catchServerButton.setText(QCoreApplication.translate("MainWindow", u"\u542f\u52a8\u6293\u5305\u670d\u52a1", None))

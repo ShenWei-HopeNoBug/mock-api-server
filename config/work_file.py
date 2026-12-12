@@ -98,7 +98,9 @@ WORK_FILE_DICT = {
       "incremental_save": False,
       "flush_batch_size": 20,
       "managed_browser": False,
-      "managed_browser_kind": "auto"
+      "managed_browser_kind": "auto",
+      "capture_record": True,
+      "capture_watch": False
     }
   },
   # ---------------------------------------------------

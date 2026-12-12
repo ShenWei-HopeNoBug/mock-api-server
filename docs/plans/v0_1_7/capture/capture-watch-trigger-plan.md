@@ -241,7 +241,15 @@ while True:
 
 > 增量追加，不改正文。
 
-（待填）
+- 类型层与配置：`app_types/mitmproxy_types.py` + `RuleTrigger`/`RuleEvent`/`RuleDispatch`/`CaptureRule`/`CaptureEventPayload` 类型，`MitmproxyConfig` + `capture_record`/`capture_watch` 两键；`config/work_file.py` 模板默认值 `true/false`。
+- `lib/capture_rule_lib.py` 新增：`BUILTIN_WATCH_RULES`（演示规则 `/api/demo` + status 200 + cooldown 10s）、`match_capture_rule`（method→status→url 谓词）、`is_capture_watch_enabled`（严格 bool 回落，主进程读开关先例同款）。
+- `lib/mitmproxy_lib.py`：抽 `extract_request_params(flow)` 共享（GET query/POST 三分支 content-type），`ApiRecordConsumer` 改用，行为保持。
+- `module/capture_consumers.py` + `RuleMatchConsumer`：RESPONSE 阶段逐规则评估，cooldown 按 `(rule_id, dedupe_key)` 内存抑制，`suppressed_payloads` 残压 `flush()` 补发，`put_nowait` 满丢+节流 warn。
+- `module/request_catch.py`：两开关严格 bool 读取回落 + 正交组合装配（record→两 recorder，watch→RuleMatchConsumer，双关空清单 warn）+ `done()` 推 `None` 哨兵；`module/asyncio_mitmproxy_server.py` 三层透传 `event_queue`。
+- `qt_win/app.py` 主进程侧：`is_capture_watch_enabled` 快照 → watch 开才建 `mp.Queue`+reader daemon 线程（`get(timeout)` 循环 → 哨兵/stop 退出 → 排空）；sink = APP_LOGGER 命中行 + `deque(100)` 环形缓冲 + `watch_hit_signal`；徽章 `watchHitStatusLabel`（「监控中 · 命中 N · 最近 type」）；`_terminate_mitmproxy_process`/`_stop_catch_server`/READY 归位三路径清尾。
+- UI：`main_win/win_ui.ui` catchTitleRow + watch 徽章；`mitmproxy_config_win/win_ui.ui` + `captureRecordCheckBox`/`captureWatchCheckBox` 双勾选行（y532）、高度 592→624、confirm 下移；两 `win_ui.py` 经 pyside6-uic 重生成；弹窗侧归属式置灰（录制关 → 过滤条件/边抓边存/阈值禁）+「至少启用一项」校验。
+- 测试：`tests/lib/test_capture_rule_lib.py` 新建（内置规则合法性 + 谓词矩阵 + 开关回落）；`tests/module/test_capture_consumers.py` +12 用例（命中/多规则/cooldown 压制补发/出窗带积压/满丢/None queue/二进制 excerpt）；`tests/module/test_request_catch.py` +8 用例（四态装配/回落矩阵/done 哨兵/内置规则端到端）。
+- 验证：`ruff check` 归零；`pytest` 全量 392 用例通过（1 skip）。
 
 ## 16. 方案修正
 

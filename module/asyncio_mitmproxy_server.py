@@ -27,6 +27,7 @@ async def mitmproxy_task(
     mitmproxy_config: MitmproxyRunConfig,
     ready_event: Optional[EventType] = None,
     stop_event: Optional[EventType] = None,
+    event_queue: Optional[Queue] = None,
 ) -> None:
   """配置 mitmproxy 参数与启动"""
   CATCH_LOGGER.info(f'mitmproxy_config: {mitmproxy_config}')
@@ -40,6 +41,7 @@ async def mitmproxy_task(
     stop_event=stop_event,
     ready_event=ready_event,
     session_id=mitmproxy_config.get('session_id') or '',
+    event_queue=event_queue,
   )
   addons = [request_recorder]
 
@@ -74,6 +76,7 @@ def run_mitmproxy(
     ready_event: Optional[EventType] = None,
     stop_event: Optional[EventType] = None,
     log_queue: Optional[Queue] = None,
+    event_queue: Optional[Queue] = None,
 ) -> None:
   """运行 mitmproxy"""
   try:
@@ -87,6 +90,7 @@ def run_mitmproxy(
       mitmproxy_config=share_dict,
       ready_event=ready_event,
       stop_event=stop_event,
+      event_queue=event_queue,
     ))
   except BaseException as e:
     # SystemExit（端口绑定失败经 errorcheck 退出）与 Exception 一并记录后原样抛出
@@ -99,12 +103,13 @@ def run_mitmproxy(
 def start_mitmproxy(
     share_dict: MitmproxyRunConfig,
     stop_event: Optional[EventType] = None,
-    ready_event: Optional[EventType] = None
+    ready_event: Optional[EventType] = None,
+    event_queue: Optional[Queue] = None
 ) -> Process:
   """启动 mitmproxy"""
   CATCH_LOGGER.info("Start Mitmproxy")
   mitmproxy_process = Process(
-    target=run_mitmproxy, args=(share_dict, ready_event, stop_event, get_log_queue()),
+    target=run_mitmproxy, args=(share_dict, ready_event, stop_event, get_log_queue(), event_queue),
     name='mitmproxy', daemon=True,
   )
   mitmproxy_process.start()

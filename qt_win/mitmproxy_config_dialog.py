@@ -131,6 +131,12 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     kind_list_view.setStyleSheet(COMBO_DROP_VIEW)
     self.managedBrowserKindComboBox.setView(kind_list_view)
 
+    # 录制/触发两个订阅开关回填（缺失/非法回落：录制勾、监控不勾）
+    capture_record = self.mitmproxy_config_manager.get(key='capture_record')
+    self.captureRecordCheckBox.setChecked(capture_record is not False)
+    capture_watch = self.mitmproxy_config_manager.get(key='capture_watch')
+    self.captureWatchCheckBox.setChecked(capture_watch is True)
+
     # http_path 编辑模组
     http_path_edit_weight = ListEditModule(
       self,
@@ -156,14 +162,35 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     layout.addWidget(static_path_edit_weight)
     self.http_path_edit_weight = http_path_edit_weight
     self.static_path_edit_weight = static_path_edit_weight
+    # 录制关态时名下控件（过滤条件/边抓边存/阈值）置灰
+    self._refresh_record_widgets()
 
   def add_events(self) -> None:
     self.confirmPushButton.clicked.connect(self.confirm)
     self.resetManagedBrowserButton.clicked.connect(self.reset_managed_browser)
     # 开关关态时档位下拉置灰（保留显示值）
     self.managedBrowserCheckBox.toggled.connect(self.managedBrowserKindComboBox.setEnabled)
+    # 录制订阅关闭时其名下控件一并禁用（归属式置灰：控件属于录制侧，与触发订阅无关）
+    self.captureRecordCheckBox.toggled.connect(self._refresh_record_widgets)
+
+  # 录制订阅控件置灰矩阵：录制关闭时其名下控件（过滤条件/边抓边存/阈值）一并禁用
+  def _refresh_record_widgets(self) -> None:
+    enabled = self.captureRecordCheckBox.isChecked()
+    for w in (
+      self.http_path_edit_weight,
+      self.static_path_edit_weight,
+      self.incrementalSaveCheckBox,
+      self.flushBatchSizeLabel,
+      self.flushBatchSizeSpinBox,
+    ):
+      if w is not None:
+        w.setEnabled(enabled)
 
   def confirm(self) -> None:
+    # 订阅开关守卫：录制/触发至少启用一项（双全关 = 无任何消费者的纯代理会话）
+    if not self.captureRecordCheckBox.isChecked() and not self.captureWatchCheckBox.isChecked():
+      msg_error(self, '抓包配置', '录制与监控至少启用一项！')
+      return
     self.mitmproxy_config_manager.set(
       key='include_path',
       value=self.http_path_edit_weight.get_list(),
@@ -187,6 +214,14 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.mitmproxy_config_manager.set(
       key='managed_browser_kind',
       value=MANAGED_BROWSER_KINDS[self.managedBrowserKindComboBox.currentIndex()],
+    )
+    self.mitmproxy_config_manager.set(
+      key='capture_record',
+      value=self.captureRecordCheckBox.isChecked(),
+    )
+    self.mitmproxy_config_manager.set(
+      key='capture_watch',
+      value=self.captureWatchCheckBox.isChecked(),
     )
     self.close()
 

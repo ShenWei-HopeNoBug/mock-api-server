@@ -5,8 +5,10 @@ import os
 import textwrap
 import threading
 import time
-from multiprocessing import Event, Process
+from collections import deque
+from multiprocessing import Event, Process, Queue
 from multiprocessing.synchronize import Event as EventType
+from queue import Empty
 from typing import Any, Dict, Optional
 
 import requests
@@ -28,7 +30,7 @@ from PySide6.QtWidgets import (
 import app_env
 from app_types.app_gui_types import AppServerRunningData
 from app_types.mcp_server_types import McpServerRunConfig
-from app_types.mitmproxy_types import MitmproxyRunConfig
+from app_types.mitmproxy_types import CaptureEventPayload, MitmproxyRunConfig
 from config.menu import EDIT, FILE, HELP
 from config.theme import qc
 from config.work_file import DEFAULT_WORK_DIR, STATIC_DIR
@@ -38,6 +40,7 @@ from lib.app_lib import (
   set_menu_config,
   set_menu_item_disabled,
 )
+from lib.capture_rule_lib import is_capture_watch_enabled
 from lib.db import MockDBCache
 from lib.decorate import create_thread, error_catch
 from lib.download_lib import download_server_static
@@ -93,6 +96,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
   message_dialog_signal: Signal = Signal(str, str, str)
   # 托管浏览器运行信号
   managed_browser_status_signal: Signal = Signal(str)
+  # watch 触发订阅事件（reader 线程 → 主线程，载荷 dict）
+  watch_hit_signal: Signal = Signal(dict)
   # 退出清理完成信号
   cleanup_done_signal: Signal = Signal()
   # 退出清理进度信号
@@ -183,6 +188,16 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self._managed_browser_status: str = 'OFF'
     # 实际拉起的浏览器展示名（Chrome/Edge），状态文案用；未启动置空
     self._managed_browser_name: str = ''
+    # 本次抓包会话的 watch 触发订阅开关快照（启动时读取，会话内不变）
+    self._watch_session: bool = False
+    # watch 事件跨进程 queue（仅 watch 会话创建；消费方在抓包子进程）
+    self._watch_event_queue: Optional[Queue] = None
+    # watch 事件 reader 线程停止标志（哨兵 None 之外的手动停管通道）
+    self._watch_reader_stop: bool = False
+    # watch 会话环形事件缓冲：徽章 tooltip/将来明细查看的原料，内存不落库
+    self._recent_events: deque = deque(maxlen=100)
+    # watch 会话累计命中数（徽章文案用）
+    self._watch_hit_count: int = 0
     # 退出蒙层
     self._exit_overlay: Optional[QFrame] = None
     self._exit_tip_label: Optional[QLabel] = None
@@ -223,6 +238,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     # 托管浏览器控件初始隐藏：仅「会话开关开 + 抓包 RUNNING」时有意义
     self.managedBrowserStatusLabel.setVisible(False)
     self.reopenManagedBrowserButton.setVisible(False)
+    self.watchHitStatusLabel.setVisible(False)
 
   # 渲染菜单栏
   def render_menu_bar(self) -> None:
@@ -319,6 +335,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.downloading_signal.connect(self.downloading_change)
     self.mitmproxy_server_status_signal.connect(self.mitmproxy_server_status_change)
     self.managed_browser_status_signal.connect(self.managed_browser_status_change)
+    self.watch_hit_signal.connect(self._on_watch_hit)
     self.message_dialog_signal.connect(self.show_message_dialog)
     self.cleanup_done_signal.connect(self._on_cleanup_done)
     self.cleanup_progress_signal.connect(self._on_cleanup_progress)
@@ -518,7 +535,11 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       self._managed_browser_session = False
       self._managed_browser_status = 'OFF'
       self._managed_browser_name = ''
+      # watch 会话同步归位（reader 已由停止路径清尾，这里只收快照状态）
+      self._watch_session = False
+      self._watch_hit_count = 0
     self._refresh_managed_browser_widgets()
+    self._refresh_watch_widgets()
 
     self._refresh_work_dir_menu_state()
     set_menu_item_disabled(self.edit_menu, [
@@ -624,6 +645,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.mitmproxy_stop_event = None
     self.mitmproxy_ready_event = None
     self.mitmproxy_session_id = None
+    # 强杀路径无 done() 哨兵兜底：手动停 reader + 排空残余
+    self._stop_watch_reader()
 
   # 启动抓包服务
   @create_thread
@@ -647,6 +670,13 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self._managed_browser_session = is_managed_browser_enabled(self.work_dir)
     if self._managed_browser_session:
       sweep_orphans(get_profile_dir(self.work_dir))
+
+    # watch 触发订阅会话快照：开时才建事件 queue，关 = 管线新基建完全不进场
+    self._watch_session = is_capture_watch_enabled(self.work_dir)
+    if self._watch_session:
+      self._watch_event_queue = Queue()
+      self._watch_hit_count = 0
+      self._recent_events.clear()
 
     # 网络监听端口检查
     if is_local_port_occupied(self.catch_server_port):
@@ -677,6 +707,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       share_dict=mitmproxy_config,
       ready_event=self.mitmproxy_ready_event,
       stop_event=self.mitmproxy_stop_event,
+      event_queue=self._watch_event_queue,
     )
     # 双通道轮询：ready_event 置位或子进程死亡任一先到即结束等待，最多 10 秒
     deadline = time.monotonic() + 10
@@ -693,6 +724,10 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       # 托管浏览器在 ready 后拉起：mitmproxy 首启生成的 CA 此时必然已存在（SPKI pin 依赖）
       if self._managed_browser_session:
         self._launch_managed_browser()
+      # watch reader 在 ready 后启动：消费子进程 emit 的事件包
+      if self._watch_session:
+        self._watch_reader_stop = False
+        self._watch_event_reader()
       return
 
     # 启动失败：子进程已死 或 超时未就绪（仍 alive 的半死进程须终止防孤儿）
@@ -729,11 +764,12 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       self.mitmproxy_process.terminate()
       self.mitmproxy_process.join(timeout=3)
 
-    # 清理引用
+    # 清理引用（watch reader：优雅路径哨兵先走，强杀路径手动停，统一幂等收尾）
     self.mitmproxy_process = None
     self.mitmproxy_stop_event = None
     self.mitmproxy_ready_event = None
     self.mitmproxy_session_id = None
+    self._stop_watch_reader()
     self.mitmproxy_server_status_signal.emit('READY')
 
   # 停止抓包服务
@@ -830,6 +866,81 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       return
     self.managed_browser_status_signal.emit('STARTING')
     self._launch_managed_browser()
+
+  # -----------------------------------
+  # watch 触发订阅（消费者）：事件 queue reader + sink 分发
+  # -----------------------------------
+
+  # watch 事件读取线程：阻塞 get → 日志 sink（穷人版审计）→ 环形缓冲 → 徽章 signal
+  @create_thread(daemon=True)
+  def _watch_event_reader(self) -> None:
+    q = self._watch_event_queue
+    if q is None:
+      return
+    while not self._watch_reader_stop:
+      try:
+        item = q.get(timeout=0.5)
+      except Empty:
+        continue
+      except (EOFError, OSError):
+        # queue 随子进程死亡断裂：直接退出（残余靠 _stop_watch_reader 排空）
+        break
+      if item is None:
+        # 子进程 done() 哨兵：抓包优雅收尾
+        break
+      self._dispatch_watch_event(item)
+    # 退出前排空残余事件（哨兵后可能还有末批 suppressed 补发）
+    self._drain_watch_queue()
+
+  # 排空 queue 残余事件（有界：get_nowait 到空即止）
+  def _drain_watch_queue(self) -> None:
+    q = self._watch_event_queue
+    if q is None:
+      return
+    while True:
+      try:
+        item = q.get_nowait()
+      except (Empty, EOFError, OSError):
+        break
+      if item is None:
+        continue
+      self._dispatch_watch_event(item)
+
+  # 事件 sink 分发：日志行 + 内存缓冲 + 徽章（reader 线程内执行，emit 经 Qt 队列回主线程）
+  def _dispatch_watch_event(self, item: Dict) -> None:
+    APP_LOGGER.info('watch 命中: {} {} {} -> {}（rule={}）'.format(
+      item.get('event_type', ''),
+      item.get('method', ''),
+      item.get('url', ''),
+      item.get('status_code', ''),
+      item.get('rule_id', ''),
+    ))
+    self._recent_events.append(item)
+    self.watch_hit_signal.emit(item)
+
+  # watch 命中槽（主线程）：累计计数 + 徽章文案更新
+  def _on_watch_hit(self, item: CaptureEventPayload) -> None:
+    self._watch_hit_count += 1
+    self._refresh_watch_widgets()
+
+  # watch 徽章可见性/文案矩阵：仅「会话开关开 + 抓包 RUNNING」时显示
+  def _refresh_watch_widgets(self) -> None:
+    show = self._watch_session and self.mitmproxy_server_status == 'RUNNING'
+    self.watchHitStatusLabel.setVisible(show)
+    if not show:
+      return
+    if self._watch_hit_count:
+      last_type = (self._recent_events[-1] or {}).get('event_type', '') if self._recent_events else ''
+      self.watchHitStatusLabel.setText('监控中 · 命中 {} · 最近 {}'.format(self._watch_hit_count, last_type))
+    else:
+      self.watchHitStatusLabel.setText('监控中')
+
+  # 停 watch reader：置标志 + 排空 + 清引用（幂等；三条停抓包路径共用）
+  def _stop_watch_reader(self) -> None:
+    self._watch_reader_stop = True
+    self._drain_watch_queue()
+    self._watch_event_queue = None
+    self._watch_session = False
 
   # 更新下载详情
   def update_download_detail(self, detail: Dict[str, Any]) -> None:

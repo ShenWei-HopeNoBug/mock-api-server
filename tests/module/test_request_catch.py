@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import queue
 from multiprocessing import Event
 
 import pytest
@@ -7,7 +8,12 @@ from app_types.db_types import ApiQuery
 from config.work_file import DB_DATA_PATH, MITMPROXY_CONFIG_PATH
 from lib.db import MockDB
 from lib.utils_lib import JsonFormat
-from module.capture_consumers import DEFAULT_FLUSH_BATCH_SIZE, ApiRecordConsumer, StaticAssetConsumer
+from module.capture_consumers import (
+  DEFAULT_FLUSH_BATCH_SIZE,
+  ApiRecordConsumer,
+  RuleMatchConsumer,
+  StaticAssetConsumer,
+)
 from module.request_catch import RequestRecorder
 
 INCLUDE_DOMAIN = r'api\.example\.com'
@@ -209,3 +215,78 @@ class TestRequestRecorderShell:
       assert _static_consumer(rec).flush_batch_size == 7
     finally:
       rec.mock_db.close()
+
+
+class TestCaptureSwitches:
+  def test_default_assembly_record_only(self, recorder):
+    # 默认：record 开 watch 关 = 旧语义两消费者，管线新基建不进场
+    assert recorder.capture_record is True
+    assert recorder.capture_watch is False
+    assert len(recorder.dispatcher.consumers) == 2
+    assert isinstance(recorder.dispatcher.consumers[0], ApiRecordConsumer)
+    assert isinstance(recorder.dispatcher.consumers[1], StaticAssetConsumer)
+
+  def test_watch_only_assembly(self, tmp_work_dir):
+    _write_config(tmp_work_dir, {'capture_record': False, 'capture_watch': True})
+    rec = RequestRecorder(work_dir=tmp_work_dir)
+    try:
+      assert len(rec.dispatcher.consumers) == 1
+      assert isinstance(rec.dispatcher.consumers[0], RuleMatchConsumer)
+    finally:
+      rec.mock_db.close()
+
+  def test_both_on_assembly(self, tmp_work_dir):
+    # 边录边触发：两 recorder + 触发消费者并排派发互不干扰
+    _write_config(tmp_work_dir, {'capture_record': True, 'capture_watch': True})
+    rec = RequestRecorder(work_dir=tmp_work_dir)
+    try:
+      assert len(rec.dispatcher.consumers) == 3
+      assert isinstance(rec.dispatcher.consumers[2], RuleMatchConsumer)
+    finally:
+      rec.mock_db.close()
+
+  def test_both_off_assembly_warns(self, tmp_work_dir):
+    # 双全关兜底：空消费者清单仅 warn，不拦装配
+    _write_config(tmp_work_dir, {'capture_record': False, 'capture_watch': False})
+    rec = RequestRecorder(work_dir=tmp_work_dir)
+    try:
+      assert rec.dispatcher.consumers == []
+    finally:
+      rec.mock_db.close()
+
+  @pytest.mark.parametrize('bad_value', ['true', 'x', 1, 0, {'a': 1}, [True]])
+  def test_capture_switches_invalid_fall_back(self, tmp_work_dir, bad_value):
+    _write_config(tmp_work_dir, {'capture_record': bad_value, 'capture_watch': bad_value})
+    rec = RequestRecorder(work_dir=tmp_work_dir)
+    try:
+      assert rec.capture_record is True
+      assert rec.capture_watch is False
+    finally:
+      rec.mock_db.close()
+
+  def test_watch_event_flows_through(self, tmp_work_dir, make_flow):
+    # 端到端：内置演示规则命中 → 事件经 addon 装配进 queue
+    q = queue.Queue()
+    _write_config(tmp_work_dir, {'capture_record': False, 'capture_watch': True})
+    rec = RequestRecorder(work_dir=tmp_work_dir, event_queue=q)
+    try:
+      rec.response(make_flow('https://api.example.com/api/demo'))
+      item = q.get_nowait()
+      assert item['event_type'] == 'demo.hit'
+      assert item['rule_id'] == 'builtin.demo.api'
+      assert item['session_id'] == rec.session_id
+    finally:
+      rec.mock_db.close()
+
+  def test_done_pushes_sentinel(self, tmp_work_dir):
+    # done() 收尾往事件 queue 推 None 哨兵，reader 据以排空退出
+    q = queue.Queue()
+    _write_config(tmp_work_dir, {'capture_record': False, 'capture_watch': True})
+    rec = RequestRecorder(work_dir=tmp_work_dir, event_queue=q)
+    rec.done()
+    assert q.get_nowait() is None
+
+  def test_done_without_queue_no_crash(self, recorder):
+    # 无 queue 时 done() 跳过哨兵，照常收尾
+    recorder.done()
+    assert recorder.mock_db._closed is True

@@ -23,7 +23,7 @@ class Ui_Dialog(object):
     def setupUi(self, Dialog):
         if not Dialog.objectName():
             Dialog.setObjectName(u"Dialog")
-        Dialog.resize(520, 592)
+        Dialog.resize(520, 624)
         self.verticalLayoutWidget = QWidget(Dialog)
         self.verticalLayoutWidget.setObjectName(u"verticalLayoutWidget")
         self.verticalLayoutWidget.setGeometry(QRect(20, 20, 481, 381))
@@ -73,9 +73,19 @@ class Ui_Dialog(object):
         self.managedBrowserKindComboBox.setGeometry(QRect(105, 492, 200, 30))
         self.managedBrowserKindComboBox.setFont(font)
         self.managedBrowserKindComboBox.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.captureRecordCheckBox = QCheckBox(Dialog)
+        self.captureRecordCheckBox.setObjectName(u"captureRecordCheckBox")
+        self.captureRecordCheckBox.setGeometry(QRect(20, 532, 140, 32))
+        self.captureRecordCheckBox.setFont(font)
+        self.captureRecordCheckBox.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.captureWatchCheckBox = QCheckBox(Dialog)
+        self.captureWatchCheckBox.setObjectName(u"captureWatchCheckBox")
+        self.captureWatchCheckBox.setGeometry(QRect(170, 532, 170, 32))
+        self.captureWatchCheckBox.setFont(font)
+        self.captureWatchCheckBox.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.confirmPushButton = QPushButton(Dialog)
         self.confirmPushButton.setObjectName(u"confirmPushButton")
-        self.confirmPushButton.setGeometry(QRect(430, 542, 71, 30))
+        self.confirmPushButton.setGeometry(QRect(430, 574, 71, 30))
         self.confirmPushButton.setFont(font)
         self.confirmPushButton.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
@@ -95,6 +105,14 @@ class Ui_Dialog(object):
         self.managedBrowserKindComboBox.setItemText(1, QCoreApplication.translate("Dialog", u"\u4ec5 Chrome", None))
         self.managedBrowserKindComboBox.setItemText(2, QCoreApplication.translate("Dialog", u"\u4ec5 Edge", None))
 
+#if QT_CONFIG(tooltip)
+        self.captureRecordCheckBox.setToolTip(QCoreApplication.translate("Dialog", u"\u5f55\u5236\u63a5\u53e3\u6570\u636e\u4e0e\u9759\u6001\u8d44\u6e90\u5165\u5e93\uff1b\u5173\u95ed\u540e\u4e0b\u65b9\u6293\u5305\u8303\u56f4\u4e0e\u8fb9\u6293\u8fb9\u5b58\u4e0d\u751f\u6548", None))
+#endif // QT_CONFIG(tooltip)
+        self.captureRecordCheckBox.setText(QCoreApplication.translate("Dialog", u"\u5f55\u5236\u63a5\u53e3\u6570\u636e", None))
+#if QT_CONFIG(tooltip)
+        self.captureWatchCheckBox.setToolTip(QCoreApplication.translate("Dialog", u"\u547d\u4e2d\u5185\u7f6e\u89e6\u53d1\u89c4\u5219\u7684\u8bf7\u6c42\u4ea7\u751f\u76d1\u63a7\u4e8b\u4ef6\uff08\u89c4\u5219\u5f53\u524d\u4e3a\u5185\u7f6e\u6d4b\u8bd5\u89c4\u5219\uff0c\u5916\u7f6e\u7f16\u8f91\u4e3a\u540e\u7eed\u8fed\u4ee3\uff09", None))
+#endif // QT_CONFIG(tooltip)
+        self.captureWatchCheckBox.setText(QCoreApplication.translate("Dialog", u"\u76d1\u63a7\u89c4\u5219\u89e6\u53d1", None))
         self.confirmPushButton.setText(QCoreApplication.translate("Dialog", u"\u786e\u5b9a", None))
     # retranslateUi
 

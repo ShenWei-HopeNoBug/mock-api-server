@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 import os
+from multiprocessing.queues import Queue
 from multiprocessing.synchronize import Event as EventType
 from typing import List, Optional
 
@@ -17,6 +18,7 @@ from config.work_file import (
   DB_DATA_PATH,
   MITMPROXY_CONFIG_PATH,
 )
+from lib.capture_rule_lib import BUILTIN_WATCH_RULES
 from lib.db import MockDB
 from lib.logger_lib import CATCH_LOGGER
 from lib.utils_lib import generate_capture_session_id
@@ -25,6 +27,7 @@ from module.capture_consumers import (
   DEFAULT_FLUSH_BATCH_SIZE,
   ApiRecordConsumer,
   FlowDispatcher,
+  RuleMatchConsumer,
   StaticAssetConsumer,
 )
 
@@ -36,7 +39,8 @@ class RequestRecorder:
       work_dir: str = '.',
       ready_event: Optional[EventType] = None,
       stop_event: Optional[EventType] = None,
-      session_id: str = ''
+      session_id: str = '',
+      event_queue: Optional[Queue] = None
   ):
     # 工作目录
     self.work_dir: str = work_dir
@@ -62,6 +66,11 @@ class RequestRecorder:
     self.flush_batch_size: int = DEFAULT_FLUSH_BATCH_SIZE
     # 抓包会话 id（父进程铸造传入；缺省在 init 自铸兜底）
     self.session_id: str = session_id
+    # 录制/触发两个订阅开关（默认 record 开 watch 关 = 现状零变化）
+    self.capture_record: bool = True
+    self.capture_watch: bool = False
+    # watch 订阅的事件出进程 queue（未开 watch 时可为 None）
+    self.event_queue: Optional[Queue] = event_queue
     # flow 事件派发器（init 装配消费者）
     self.dispatcher: Optional[FlowDispatcher] = None
 
@@ -80,23 +89,33 @@ class RequestRecorder:
       self.session_id = generate_capture_session_id()
     CATCH_LOGGER.info('抓包会话开始：session_id={}（增量入库：{}，阈值 {}）'.format(
       self.session_id, '开' if self.incremental_save else '关', self.flush_batch_size))
-    # 装配消费者：注册序即派发/收尾序（先 API 后静态，保持原 done() 顺序）
-    consumers: List[CaptureConsumer] = [
-      ApiRecordConsumer(
-        mock_db=self.mock_db,
-        include_path=self.include_path,
-        incremental_save=self.incremental_save,
-        flush_batch_size=self.flush_batch_size,
+    # 装配消费者：record/watch 两开关正交组合（注册序即派发/收尾序：先 API 后静态再触发）
+    consumers: List[CaptureConsumer] = []
+    if self.capture_record:
+      consumers += [
+        ApiRecordConsumer(
+          mock_db=self.mock_db,
+          include_path=self.include_path,
+          incremental_save=self.incremental_save,
+          flush_batch_size=self.flush_batch_size,
+          session_id=self.session_id,
+        ),
+        StaticAssetConsumer(
+          mock_db=self.mock_db,
+          static_include_path=self.static_include_path,
+          incremental_save=self.incremental_save,
+          flush_batch_size=self.flush_batch_size,
+          session_id=self.session_id,
+        ),
+      ]
+    if self.capture_watch:
+      consumers.append(RuleMatchConsumer(
+        rules=BUILTIN_WATCH_RULES,
+        event_queue=self.event_queue,
         session_id=self.session_id,
-      ),
-      StaticAssetConsumer(
-        mock_db=self.mock_db,
-        static_include_path=self.static_include_path,
-        incremental_save=self.incremental_save,
-        flush_batch_size=self.flush_batch_size,
-        session_id=self.session_id,
-      ),
-    ]
+      ))
+    if not consumers:
+      CATCH_LOGGER.warning('capture_record/capture_watch 全关，抓包会话无任何消费者，仅代理透传')
     self.dispatcher = FlowDispatcher(consumers)
 
   # mitmproxy 代理服务完全启动后触发，通知父进程服务已就绪
@@ -126,6 +145,18 @@ class RequestRecorder:
         elif raw_batch_size is not None:
           CATCH_LOGGER.warning(
             'flush_batch_size 配置非法（{}），回落默认值 {}'.format(raw_batch_size, DEFAULT_FLUSH_BATCH_SIZE))
+      # 录制订阅开关：严格 bool 校验，缺失/非法值回落 True（= 现状录制语义）
+      raw_capture_record = mitmproxy_config.get('capture_record')
+      if isinstance(raw_capture_record, bool):
+        self.capture_record = raw_capture_record
+      elif raw_capture_record is not None:
+        CATCH_LOGGER.warning('capture_record 配置非法（{}），回落默认值 True'.format(raw_capture_record))
+      # 触发订阅开关：严格 bool 校验，缺失/非法值回落 False（默认不建管线）
+      raw_capture_watch = mitmproxy_config.get('capture_watch')
+      if isinstance(raw_capture_watch, bool):
+        self.capture_watch = raw_capture_watch
+      elif raw_capture_watch is not None:
+        CATCH_LOGGER.warning('capture_watch 配置非法（{}），回落默认值 False'.format(raw_capture_watch))
 
   # 接口请求
   def request(self, flow: http.HTTPFlow) -> None:
@@ -145,8 +176,15 @@ class RequestRecorder:
   def done(self) -> None:
     CATCH_LOGGER.info('mitmproxy done!')
 
-    # 全部消费者收尾入库（注册序：先 API 后静态）
+    # 全部消费者收尾入库（注册序：先 API 后静态再触发；RuleMatchConsumer 补发残余 suppressed）
     self.dispatcher.flush_all()
+
+    # watch 管线收尾信号：reader 见到 None 哨兵后排空退出（queue 未建时跳过）
+    if self.event_queue is not None:
+      try:
+        self.event_queue.put_nowait(None)
+      except Exception:
+        pass
 
     # 批量写入完成后关闭连接，触发 SQLite 自动 checkpoint 将 -wal 合并回主库
     # mitmproxy 进程为"用完即关"，运行期间不再访问 DB

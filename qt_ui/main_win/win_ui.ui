@@ -433,6 +433,21 @@
           </property>
          </widget>
         </item>
+        <item>
+         <widget class="QLabel" name="watchHitStatusLabel">
+          <property name="font">
+           <font>
+            <pointsize>10</pointsize>
+           </font>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignRight|Qt::AlignVCenter</set>
+          </property>
+          <property name="text">
+           <string>监控中</string>
+          </property>
+         </widget>
+        </item>
        </layout>
       </item>
       <item>

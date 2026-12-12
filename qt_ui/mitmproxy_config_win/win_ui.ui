@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>520</width>
-    <height>592</height>
+    <height>624</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -190,11 +190,59 @@
     </property>
    </item>
   </widget>
+  <widget class="QCheckBox" name="captureRecordCheckBox">
+   <property name="geometry">
+    <rect>
+     <x>20</x>
+     <y>532</y>
+     <width>140</width>
+     <height>32</height>
+    </rect>
+   </property>
+   <property name="font">
+    <font>
+     <pointsize>10</pointsize>
+    </font>
+   </property>
+   <property name="cursor">
+    <cursorShape>PointingHandCursor</cursorShape>
+   </property>
+   <property name="toolTip">
+    <string>录制接口数据与静态资源入库；关闭后下方抓包范围与边抓边存不生效</string>
+   </property>
+   <property name="text">
+    <string>录制接口数据</string>
+   </property>
+  </widget>
+  <widget class="QCheckBox" name="captureWatchCheckBox">
+   <property name="geometry">
+    <rect>
+     <x>170</x>
+     <y>532</y>
+     <width>170</width>
+     <height>32</height>
+    </rect>
+   </property>
+   <property name="font">
+    <font>
+     <pointsize>10</pointsize>
+    </font>
+   </property>
+   <property name="cursor">
+    <cursorShape>PointingHandCursor</cursorShape>
+   </property>
+   <property name="toolTip">
+    <string>命中内置触发规则的请求产生监控事件（规则当前为内置测试规则，外置编辑为后续迭代）</string>
+   </property>
+   <property name="text">
+    <string>监控规则触发</string>
+   </property>
+  </widget>
   <widget class="QPushButton" name="confirmPushButton">
    <property name="geometry">
     <rect>
      <x>430</x>
-     <y>542</y>
+     <y>574</y>
      <width>71</width>
      <height>30</height>
     </rect>
