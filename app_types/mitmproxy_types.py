@@ -38,6 +38,7 @@ class MitmproxyConfig(TypedDict, total=False):
   incremental_save: bool  # 边抓边存开关，默认 false（关 = 旧语义：done() 一次性入库）
   flush_batch_size: int  # 攒批入库阈值（pending 内 unique key 数），仅 incremental_save 开时生效，缺失/非法时回落默认值
   managed_browser: bool  # 托管浏览器开关，默认 false；仅主进程消费（拉起 Chrome/Edge 免证书抓包），不传入子进程
+  managed_browser_kind: str  # 托管浏览器探测档位：'auto'（Chrome→Edge，默认）/'chrome'/'edge'（显式档严格语义，缺失不回落）
 
 
 class MitmproxyRunConfig(TypedDict, total=False):

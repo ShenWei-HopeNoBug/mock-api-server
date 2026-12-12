@@ -131,7 +131,7 @@ def test_detect_prefers_chrome_via_registry(monkeypatch):
   monkeypatch.setattr(
     mbl, '_reg_app_path',
     lambda exe: r'C:\Chrome\chrome.exe' if exe == 'chrome.exe' else r'C:\Edge\msedge.exe')
-  assert mbl.detect_browser() == r'C:\Chrome\chrome.exe'
+  assert mbl.detect_browser() == (r'C:\Chrome\chrome.exe', 'chrome')
 
 
 def test_detect_falls_back_to_edge_when_no_chrome(monkeypatch):
@@ -140,7 +140,7 @@ def test_detect_falls_back_to_edge_when_no_chrome(monkeypatch):
     lambda exe: r'C:\Edge\msedge.exe' if exe == 'msedge.exe' else None)
   # 断掉文件系统兜底路径，避免命中测试机真实安装的 Chrome
   monkeypatch.setattr(mbl, '_file_exists', lambda p: False)
-  assert mbl.detect_browser() == r'C:\Edge\msedge.exe'
+  assert mbl.detect_browser() == (r'C:\Edge\msedge.exe', 'edge')
 
 
 def test_detect_filesystem_fallback(monkeypatch):
@@ -151,13 +151,60 @@ def test_detect_filesystem_fallback(monkeypatch):
   monkeypatch.setattr(
     mbl, '_file_exists',
     lambda p: p == r'C:\PF86\Microsoft\Edge\Application\msedge.exe')
-  assert mbl.detect_browser() == r'C:\PF86\Microsoft\Edge\Application\msedge.exe'
+  assert mbl.detect_browser() == (r'C:\PF86\Microsoft\Edge\Application\msedge.exe', 'edge')
 
 
 def test_detect_returns_none_when_nothing(monkeypatch):
   monkeypatch.setattr(mbl, '_reg_app_path', lambda exe: None)
   monkeypatch.setattr(mbl, '_file_exists', lambda p: False)
   assert mbl.detect_browser() is None
+
+
+def test_detect_kind_chrome_skips_edge(monkeypatch):
+  # 严格语义：chrome 档即使 Edge 存在也返回 None，不回落
+  monkeypatch.setattr(
+    mbl, '_reg_app_path',
+    lambda exe: r'C:\Edge\msedge.exe' if exe == 'msedge.exe' else None)
+  monkeypatch.setattr(mbl, '_file_exists', lambda p: False)
+  assert mbl.detect_browser('chrome') is None
+
+
+def test_detect_kind_edge_skips_chrome(monkeypatch):
+  # 严格语义镜像：edge 档即使 Chrome 存在也只看 Edge
+  monkeypatch.setattr(
+    mbl, '_reg_app_path',
+    lambda exe: r'C:\Chrome\chrome.exe' if exe == 'chrome.exe' else r'C:\Edge\msedge.exe')
+  assert mbl.detect_browser('edge') == (r'C:\Edge\msedge.exe', 'edge')
+
+
+def test_detect_kind_chrome_hits_chrome(monkeypatch):
+  monkeypatch.setattr(
+    mbl, '_reg_app_path',
+    lambda exe: r'C:\Chrome\chrome.exe' if exe == 'chrome.exe' else None)
+  assert mbl.detect_browser('chrome') == (r'C:\Chrome\chrome.exe', 'chrome')
+
+
+# ---------- get_managed_browser_kind ----------
+
+
+def test_managed_browser_kind_missing_file(tmp_path):
+  assert mbl.get_managed_browser_kind(str(tmp_path)) == 'auto'
+
+
+@pytest.mark.parametrize('kind', ['auto', 'chrome', 'edge'])
+def test_managed_browser_kind_valid(tmp_path, kind):
+  (tmp_path / 'config').mkdir()
+  (tmp_path / 'config' / 'mitmproxy_config.json').write_text(
+    json.dumps({'managed_browser_kind': kind}), encoding='utf-8')
+  assert mbl.get_managed_browser_kind(str(tmp_path)) == kind
+
+
+@pytest.mark.parametrize('bad_value', ['firefox', 'Chrome', 1, True, ['chrome']])
+def test_managed_browser_kind_illegal_falls_back(tmp_path, bad_value):
+  (tmp_path / 'config').mkdir()
+  (tmp_path / 'config' / 'mitmproxy_config.json').write_text(
+    json.dumps({'managed_browser_kind': bad_value}), encoding='utf-8')
+  assert mbl.get_managed_browser_kind(str(tmp_path)) == 'auto'
 
 
 # ---------- SPKI pin ----------

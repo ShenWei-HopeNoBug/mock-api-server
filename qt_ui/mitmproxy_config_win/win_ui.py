@@ -15,15 +15,15 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QFont, QFontDatabase, QGradient, QIcon,
     QImage, QKeySequence, QLinearGradient, QPainter,
     QPalette, QPixmap, QRadialGradient, QTransform)
-from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QLabel,
-    QLayout, QPushButton, QSizePolicy, QSpinBox,
-    QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
+    QLabel, QLayout, QPushButton, QSizePolicy,
+    QSpinBox, QVBoxLayout, QWidget)
 
 class Ui_Dialog(object):
     def setupUi(self, Dialog):
         if not Dialog.objectName():
             Dialog.setObjectName(u"Dialog")
-        Dialog.resize(520, 560)
+        Dialog.resize(520, 592)
         self.verticalLayoutWidget = QWidget(Dialog)
         self.verticalLayoutWidget.setObjectName(u"verticalLayoutWidget")
         self.verticalLayoutWidget.setGeometry(QRect(20, 20, 481, 381))
@@ -60,9 +60,22 @@ class Ui_Dialog(object):
         self.resetManagedBrowserButton.setGeometry(QRect(330, 452, 170, 30))
         self.resetManagedBrowserButton.setFont(font)
         self.resetManagedBrowserButton.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.managedBrowserKindLabel = QLabel(Dialog)
+        self.managedBrowserKindLabel.setObjectName(u"managedBrowserKindLabel")
+        self.managedBrowserKindLabel.setGeometry(QRect(20, 492, 80, 32))
+        self.managedBrowserKindLabel.setFont(font)
+        self.managedBrowserKindLabel.setAlignment(Qt.AlignVCenter)
+        self.managedBrowserKindComboBox = QComboBox(Dialog)
+        self.managedBrowserKindComboBox.addItem("")
+        self.managedBrowserKindComboBox.addItem("")
+        self.managedBrowserKindComboBox.addItem("")
+        self.managedBrowserKindComboBox.setObjectName(u"managedBrowserKindComboBox")
+        self.managedBrowserKindComboBox.setGeometry(QRect(105, 492, 200, 30))
+        self.managedBrowserKindComboBox.setFont(font)
+        self.managedBrowserKindComboBox.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.confirmPushButton = QPushButton(Dialog)
         self.confirmPushButton.setObjectName(u"confirmPushButton")
-        self.confirmPushButton.setGeometry(QRect(430, 510, 71, 30))
+        self.confirmPushButton.setGeometry(QRect(430, 542, 71, 30))
         self.confirmPushButton.setFont(font)
         self.confirmPushButton.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
@@ -77,6 +90,11 @@ class Ui_Dialog(object):
         self.flushBatchSizeLabel.setText(QCoreApplication.translate("Dialog", u"\u6512\u6279\u9608\u503c\uff1a", None))
         self.managedBrowserCheckBox.setText(QCoreApplication.translate("Dialog", u"\u542f\u52a8\u6293\u5305\u65f6\u81ea\u52a8\u6253\u5f00\u6258\u7ba1\u6d4f\u89c8\u5668", None))
         self.resetManagedBrowserButton.setText(QCoreApplication.translate("Dialog", u"\u91cd\u7f6e\u6258\u7ba1\u6d4f\u89c8\u5668\u6570\u636e", None))
+        self.managedBrowserKindLabel.setText(QCoreApplication.translate("Dialog", u"\u6258\u7ba1\u6d4f\u89c8\u5668\uff1a", None))
+        self.managedBrowserKindComboBox.setItemText(0, QCoreApplication.translate("Dialog", u"\u81ea\u52a8\u68c0\u6d4b\uff08Chrome \u4f18\u5148\uff09", None))
+        self.managedBrowserKindComboBox.setItemText(1, QCoreApplication.translate("Dialog", u"\u4ec5 Chrome", None))
+        self.managedBrowserKindComboBox.setItemText(2, QCoreApplication.translate("Dialog", u"\u4ec5 Edge", None))
+
         self.confirmPushButton.setText(QCoreApplication.translate("Dialog", u"\u786e\u5b9a", None))
     # retranslateUi
 

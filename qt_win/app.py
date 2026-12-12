@@ -43,9 +43,11 @@ from lib.decorate import create_thread, error_catch
 from lib.download_lib import download_server_static
 from lib.logger_lib import APP_LOGGER, get_log_queue, shutdown_logging
 from lib.managed_browser_lib import (
+  BROWSER_DISPLAY_NAMES,
   ManagedBrowser,
   build_launch_cmd,
   detect_browser,
+  get_managed_browser_kind,
   get_profile_dir,
   is_managed_browser_enabled,
   resolve_spki_pin,
@@ -179,6 +181,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self._managed_browser_session: bool = False
     # 托管浏览器状态：OFF 未启动 / STARTING 拉起中 / RUNNING 运行中 / EXITED 已关闭
     self._managed_browser_status: str = 'OFF'
+    # 实际拉起的浏览器展示名（Chrome/Edge），状态文案用；未启动置空
+    self._managed_browser_name: str = ''
     # 退出蒙层
     self._exit_overlay: Optional[QFrame] = None
     self._exit_tip_label: Optional[QLabel] = None
@@ -513,6 +517,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     if text == 'READY':
       self._managed_browser_session = False
       self._managed_browser_status = 'OFF'
+      self._managed_browser_name = ''
     self._refresh_managed_browser_widgets()
 
     self._refresh_work_dir_menu_state()
@@ -742,12 +747,16 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
   # 拉起托管浏览器（工作线程内执行；任何失败只降级提示，不挡抓包）
   def _launch_managed_browser(self) -> None:
-    exe_path = detect_browser()
-    if exe_path is None:
-      APP_LOGGER.warning('未检测到 Chrome/Edge，托管浏览器拉起取消')
-      self.message_dialog_signal.emit('info', '托管浏览器', '未检测到 Chrome/Edge，抓包服务已启动，请手动配置代理！')
+    kind = get_managed_browser_kind(self.work_dir)
+    found = detect_browser(kind)
+    if found is None:
+      # 严格语义：显式档缺失点名提示，不回落另一款
+      expect = 'Chrome/Edge' if kind == 'auto' else BROWSER_DISPLAY_NAMES[kind]
+      APP_LOGGER.warning('未检测到 {}（档位 {}），托管浏览器拉起取消'.format(expect, kind))
+      self.message_dialog_signal.emit('info', '托管浏览器', f'未检测到 {expect}，抓包服务已启动，请手动配置代理！')
       self.managed_browser_status_signal.emit('OFF')
       return
+    exe_path, actual_kind = found
     profile_dir = get_profile_dir(self.work_dir)
     # SPKI pin 免证书主路径；CA 缺失/解析失败回落整旗豁免（managed_browser_lib 内 warn）
     spki_pin = resolve_spki_pin()
@@ -755,6 +764,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       exe_path=exe_path,
       cmd=build_launch_cmd(exe_path, self.catch_server_port, profile_dir, spki_pin),
       profile_dir=profile_dir,
+      browser_kind=actual_kind,
     )
     if not browser.launch():
       self.message_dialog_signal.emit('critical', '托管浏览器', '托管浏览器启动失败，抓包服务不受影响，请手动配置代理！')
@@ -766,6 +776,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       self.managed_browser_status_signal.emit('OFF')
       return
     self._managed_browser = browser
+    self._managed_browser_name = BROWSER_DISPLAY_NAMES[actual_kind]
     self.managed_browser_status_signal.emit('RUNNING')
     self._watch_managed_browser(browser)
 
@@ -783,6 +794,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self._managed_browser = None
     if browser is not None:
       browser.terminate()
+    self._managed_browser_name = ''
     if self._managed_browser_status != 'OFF':
       self.managed_browser_status_signal.emit('OFF')
 
@@ -798,11 +810,16 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.reopenManagedBrowserButton.setVisible(show)
     if not show:
       return
-    status_text = {
-      'RUNNING': '托管浏览器：运行中',
-      'EXITED': '托管浏览器：已关闭',
-      'STARTING': '托管浏览器：启动中…',
-    }.get(self._managed_browser_status, '托管浏览器：未启动')
+    status_word = {
+      'RUNNING': '运行中',
+      'EXITED': '已关闭',
+      'STARTING': '启动中…',
+    }.get(self._managed_browser_status, '未启动')
+    # 已探测到浏览器时展示名入文案（如「托管浏览器：Edge 运行中」），未启动则无名
+    if self._managed_browser_name:
+      status_text = '托管浏览器：{} {}'.format(self._managed_browser_name, status_word)
+    else:
+      status_text = '托管浏览器：{}'.format(status_word)
     self.managedBrowserStatusLabel.setText(status_text)
     self.reopenManagedBrowserButton.setEnabled(self._managed_browser_status in ('EXITED', 'OFF'))
 

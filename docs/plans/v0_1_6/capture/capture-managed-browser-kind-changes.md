@@ -105,7 +105,15 @@ def detect_browser(kind: str = 'auto') -> Optional[Tuple[str, str]]: ...
 
 ## 8. 实施记录
 
-（待实施）
+### 2026-12-13 实施完成（§7 步骤 1–4）
+
+- **lib**：`MANAGED_BROWSER_KINDS` + `BROWSER_DISPLAY_NAMES` 常量；`BROWSER_SPECS` 扩为四元组（kind 前置）；`get_managed_browser_kind`（`in` 枚举校验，非法 warn + auto）；`detect_browser(kind='auto')` 严格过滤 + 返回 `(exe_path, kind)` 二元组；`ManagedBrowser` + `browser_kind` 成员
+- **类型/模板**：`MitmproxyConfig` + `managed_browser_kind: str`；`work_file.py` default + `"auto"`
+- **app.py**：`_launch_managed_browser` 读 kind → 二元组探测 → 降级文案按档区分（auto 提两款/显式档点名）+ 实例存 `browser_kind`；新增 `_managed_browser_name` 成员（READY/terminate 清位）；状态文案 `托管浏览器：{name} {状态词}`（无名回落原名）；watcher/三清理/reopen 零改动
+- **UI**：`.ui` + 行（`managedBrowserKindLabel` + `managedBrowserKindComboBox` 三项，x20/105 y492；弹窗 560→592、确认键 y510→542）→ `pyside6-uic` 重生成；combo 项序与 `MANAGED_BROWSER_KINDS` 一一对应（index↔kind 映射，注释标注耦合）；`toggled` 直连 `setEnabled` 置灰；`QListView`+`COMBO_DROP_VIEW` 下拉视图、样式补 `COMBO_BOX` 片段（同 server_config_dialog 先例）
+- **测试**：+12 例（kind 配置读取矩阵 5 项：缺键/三档/非法值集；detect 严格语义 3 项：chrome 档 Edge 在也 None、edge 档镜像、chrome 档命中；既有 4 例适配二元组返回）
+- **验证**：`ruff check .` 归零；`pytest` 全绿（348 passed / 1 skipped）
+- **遗留**：真机冒烟 §6 待执行（重点 `edge` 档免证书复验）
 
 ## 9. 方案修正
 

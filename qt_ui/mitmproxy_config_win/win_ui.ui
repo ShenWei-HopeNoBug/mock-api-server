@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>520</width>
-    <height>560</height>
+    <height>592</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -136,11 +136,65 @@
     <string>重置托管浏览器数据</string>
    </property>
   </widget>
+  <widget class="QLabel" name="managedBrowserKindLabel">
+   <property name="geometry">
+    <rect>
+     <x>20</x>
+     <y>492</y>
+     <width>80</width>
+     <height>32</height>
+    </rect>
+   </property>
+   <property name="font">
+    <font>
+     <pointsize>10</pointsize>
+    </font>
+   </property>
+   <property name="alignment">
+    <set>Qt::AlignVCenter</set>
+   </property>
+   <property name="text">
+    <string>托管浏览器：</string>
+   </property>
+  </widget>
+  <widget class="QComboBox" name="managedBrowserKindComboBox">
+   <property name="geometry">
+    <rect>
+     <x>105</x>
+     <y>492</y>
+     <width>200</width>
+     <height>30</height>
+    </rect>
+   </property>
+   <property name="font">
+    <font>
+     <pointsize>10</pointsize>
+    </font>
+   </property>
+   <property name="cursor">
+    <cursorShape>PointingHandCursor</cursorShape>
+   </property>
+   <item>
+    <property name="text">
+     <string>自动检测（Chrome 优先）</string>
+    </property>
+   </item>
+   <item>
+    <property name="text">
+     <string>仅 Chrome</string>
+    </property>
+   </item>
+   <item>
+    <property name="text">
+     <string>仅 Edge</string>
+    </property>
+   </item>
+  </widget>
   <widget class="QPushButton" name="confirmPushButton">
    <property name="geometry">
     <rect>
      <x>430</x>
-     <y>510</y>
+     <y>542</y>
      <width>71</width>
      <height>30</height>
     </rect>

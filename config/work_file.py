@@ -97,7 +97,8 @@ WORK_FILE_DICT = {
       "static_include_path": [],
       "incremental_save": False,
       "flush_batch_size": 20,
-      "managed_browser": False
+      "managed_browser": False,
+      "managed_browser_kind": "auto"
     }
   },
   # ---------------------------------------------------

@@ -5,12 +5,13 @@ import shutil
 from typing import Optional
 
 from PySide6.QtCore import QRect, Qt
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QListView, QVBoxLayout, QWidget
 
 from config.work_file import DEFAULT_WORK_DIR, MITMPROXY_CONFIG_PATH, WORK_FILE_DICT
 from lib.logger_lib import APP_LOGGER
-from lib.managed_browser_lib import get_profile_dir
+from lib.managed_browser_lib import MANAGED_BROWSER_KINDS, get_profile_dir
 from lib.utils_lib import ConfigFileManager
+from qt_ui.common_style import COMBO_DROP_VIEW
 from qt_ui.list_edit_module.module import ListEditModule
 from qt_ui.message_box import msg_error, msg_info, msg_question
 from qt_ui.mitmproxy_config_win import mitmproxy_config_win_style
@@ -70,6 +71,17 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.managedBrowserCheckBox.setToolTip('独立 Chrome/Edge 窗口，免装代理插件与 CA 证书')
     self.resetManagedBrowserButton.setToolTip('清空托管浏览器数据（登录态等），用于重新录制需登录的站点')
 
+    # 托管浏览器探测档位回填（combobox 项序与 MANAGED_BROWSER_KINDS 一一对应；缺失/非法回落 auto）
+    managed_browser_kind = self.mitmproxy_config_manager.get(key='managed_browser_kind')
+    kind_index = MANAGED_BROWSER_KINDS.index(managed_browser_kind) if managed_browser_kind in MANAGED_BROWSER_KINDS else 0
+    self.managedBrowserKindComboBox.setCurrentIndex(kind_index)
+    self.managedBrowserKindComboBox.setToolTip('显式档位为严格探测：选中浏览器未安装时不回落另一款')
+    self.managedBrowserKindComboBox.setEnabled(managed_browser is True)
+    # 使用 QListView 作为下拉视图，确保 ::item 样式生效（同 server_config_dialog 先例）
+    kind_list_view = QListView()
+    kind_list_view.setStyleSheet(COMBO_DROP_VIEW)
+    self.managedBrowserKindComboBox.setView(kind_list_view)
+
     # http_path 编辑模组
     http_path_edit_weight = ListEditModule(
       self,
@@ -99,6 +111,8 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
   def add_events(self) -> None:
     self.confirmPushButton.clicked.connect(self.confirm)
     self.resetManagedBrowserButton.clicked.connect(self.reset_managed_browser)
+    # 开关关态时档位下拉置灰（保留显示值）
+    self.managedBrowserCheckBox.toggled.connect(self.managedBrowserKindComboBox.setEnabled)
 
   def confirm(self) -> None:
     self.mitmproxy_config_manager.set(
@@ -120,6 +134,10 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.mitmproxy_config_manager.set(
       key='managed_browser',
       value=self.managedBrowserCheckBox.isChecked(),
+    )
+    self.mitmproxy_config_manager.set(
+      key='managed_browser_kind',
+      value=MANAGED_BROWSER_KINDS[self.managedBrowserKindComboBox.currentIndex()],
     )
     self.close()
 

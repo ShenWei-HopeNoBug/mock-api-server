@@ -23,15 +23,21 @@ MANAGED_PROFILE_DIRNAME = 'browser-profile'
 MITMPROXY_CONFDIR = '~/.mitmproxy'
 # mitmproxy CA 证书候选文件名（PEM 格式）
 MITMPROXY_CA_CERT_NAMES = ('mitmproxy-ca-cert.cer', 'mitmproxy-ca-cert.pem')
-# 托管浏览器探测清单：(App Paths 注册表名, 安装目录相对路径段, 环境根变量序)
-# 探测序 Chrome → Edge：开发群体 Chrome 基数更大，Edge 作 Win10+ 必装保底
-BROWSER_SPECS: List[Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = [
+# 托管浏览器探测档位：auto=全 spec 链；显式档=严格语义，仅探测对应单 spec（缺失不回落）
+MANAGED_BROWSER_KINDS = ('auto', 'chrome', 'edge')
+# kind → 展示名（状态文案用）
+BROWSER_DISPLAY_NAMES = {'chrome': 'Chrome', 'edge': 'Edge'}
+# 托管浏览器探测清单：(kind, App Paths 注册表名, 安装目录相对路径段, 环境根变量序)
+# auto 档探测序 Chrome → Edge：开发群体 Chrome 基数更大，Edge 作 Win10+ 必装保底
+BROWSER_SPECS: List[Tuple[str, str, Tuple[str, ...], Tuple[str, ...]]] = [
   (
+    'chrome',
     'chrome.exe',
     ('Google', 'Chrome', 'Application', 'chrome.exe'),
     ('ProgramFiles', 'ProgramFiles(x86)', 'LocalAppData'),
   ),
   (
+    'edge',
     'msedge.exe',
     ('Microsoft', 'Edge', 'Application', 'msedge.exe'),
     ('ProgramFiles(x86)', 'ProgramFiles', 'LocalAppData'),
@@ -58,6 +64,17 @@ def is_managed_browser_enabled(work_dir: str) -> bool:
   return False
 
 
+# 读取抓包配置中 managed_browser_kind 探测档位（缺失/非法回落 'auto'）
+def get_managed_browser_kind(work_dir: str) -> str:
+  config_path = os.path.abspath(r'{}{}'.format(work_dir, MITMPROXY_CONFIG_PATH))
+  value = ConfigFileManager(path=config_path).get(key='managed_browser_kind')
+  if value in MANAGED_BROWSER_KINDS:
+    return value
+  if value is not None:
+    APP_LOGGER.warning('managed_browser_kind 配置非法（{}），回落默认值 auto'.format(value))
+  return 'auto'
+
+
 # 注册表 App Paths 查询：HKLM → HKCU，返回实际存在的 exe 路径
 def _reg_app_path(exe_name: str) -> Optional[str]:
   for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
@@ -74,19 +91,22 @@ def _reg_app_path(exe_name: str) -> Optional[str]:
   return None
 
 
-# 探测托管浏览器可执行文件：Chrome → Edge → None（注册表优先，标准安装目录兜底）
-def detect_browser() -> Optional[str]:
-  for exe_name, rel_parts, env_roots in BROWSER_SPECS:
+# 探测托管浏览器可执行文件：按 kind 过滤 spec（auto=全链，显式档=严格单 spec）
+# 返回 (exe_path, kind) 二元组（kind 供状态文案显示实际浏览器名）；未找到返回 None
+def detect_browser(kind: str = 'auto') -> Optional[Tuple[str, str]]:
+  for spec_kind, exe_name, rel_parts, env_roots in BROWSER_SPECS:
+    if kind != 'auto' and spec_kind != kind:
+      continue
     reg_path = _reg_app_path(exe_name)
     if reg_path:
-      return reg_path
+      return (reg_path, spec_kind)
     for root_name in env_roots:
       root = os.environ.get(root_name)
       if not root:
         continue
       path = os.path.join(root, *rel_parts)
       if _file_exists(path):
-        return path
+        return (path, spec_kind)
   return None
 
 
@@ -176,10 +196,12 @@ def sweep_orphans(profile_dir: str) -> int:
 # 托管浏览器进程：Popen 拉起 + Job Object 父死陪葬 + 进程存活检测
 # 检测只依赖进程存活（绝不在浏览器内埋 hook）；关窗与强杀同一条检测路径
 class ManagedBrowser:
-  def __init__(self, exe_path: str, cmd: List[str], profile_dir: str) -> None:
+  def __init__(self, exe_path: str, cmd: List[str], profile_dir: str, browser_kind: str = '') -> None:
     self.exe_path: str = exe_path
     self.cmd: List[str] = cmd
     self.profile_dir: str = profile_dir
+    # 实际探测到的浏览器档位（chrome/edge），状态文案用
+    self.browser_kind: str = browser_kind
     self._proc: Optional[subprocess.Popen] = None
     # Job Object 句柄：持有期间浏览器在 KILL_ON_JOB_CLOSE 语义下陪葬
     self._job_handle = None
