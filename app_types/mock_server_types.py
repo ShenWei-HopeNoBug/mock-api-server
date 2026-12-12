@@ -94,11 +94,12 @@ DeviceId = str
 # 客户端状态
 DeviceState = Dict[str, Any]
 
+
 # 单个 api_data 在单设备上的变体命中状态
 class VariantState(TypedDict):
   """记录某个设备对某个 api_data 的变体命中进度"""
-  next_index: int            # 下次应命中的变体索引
-  last_hit_time: float       # 上次命中时间戳（秒）
+  next_index: int  # 下次应命中的变体索引
+  last_hit_time: float  # 上次命中时间戳（秒）
   last_variant_timeout: int  # 上次命中变体的 idle 回退超时（毫秒）
 
 

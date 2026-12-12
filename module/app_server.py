@@ -1,15 +1,20 @@
 # -*- coding: utf-8 -*-
+import logging
 import os
 import time
-from typing import Any, Dict
-from flask import Flask, jsonify
-from pathlib import Path
-from lib.decorate import create_thread, error_catch
-from lib.logger_lib import APP_LOGGER
-from app_types.app_gui_types import AppServerRunningData
 from multiprocessing import Process
+from multiprocessing.queues import Queue
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from flask import Flask
+
+from app_types.app_gui_types import AppServerRunningData
+from lib.decorate import create_thread, error_catch
+from lib.logger_lib import APPSRV_LOGGER, configure_logging, get_log_queue
+from lib.server_lib import register_system_routes
 from lib.utils_lib import (
-  check_local_connection,
+  is_local_port_occupied,
   is_local_server_running,
   shutdown_local_server,
 )
@@ -24,29 +29,23 @@ class AppServer:
     """确保app目录存在"""
     if not self.web_root.exists():
       self.web_root.mkdir(parents=True)
-      print(f"创建app目录: {self.web_root}")
+      APPSRV_LOGGER.info(f"创建app目录: {self.web_root}")
 
   @create_thread
   def start(self) -> None:
     self._ensure_web_directory()
     app = Flask('APP_SERVER', root_path=str(self.web_root))
 
-    @app.route('/ping', methods=['GET'])
-    def ping():
-      return jsonify({'data': 'pong!'})
+    register_system_routes(
+      app=app,
+      server_name='APP_SERVER',
+      on_shutdown=self.shutdown,
+      logger=APPSRV_LOGGER,
+    )
 
-    @app.route('/system/shutdown', methods=['GET'])
-    def server_shutdown():
-      @create_thread(daemon=True)
-      def delayed_shutdown():
-        APP_LOGGER.info('APP_SERVER 服务收到 shutdown 指令！正在关闭服务...')
-        time.sleep(0.5)
-        self.shutdown()
-
-      delayed_shutdown()
-      return jsonify({'data': 'shutting down'})
-
-    app.run(host='0.0.0.0', port=self.port, threaded=True)
+    # 关闭 werkzeug access 日志，避免 /ping 健康检查刷屏
+    logging.getLogger('werkzeug').setLevel(logging.ERROR)
+    app.run(host='127.0.0.1', port=self.port, threaded=True)
 
   def shutdown(self) -> None:
     result = is_local_server_running(
@@ -56,12 +55,16 @@ class AppServer:
       caller='APP_SERVER_SHUTDOWN',
     )
     if result:
-      APP_LOGGER.info(f"即将关闭 APP_SERVER 服务！port={self.port}")
-      shutdown_local_server(port=self.port)
+      APPSRV_LOGGER.info(f"即将关闭 APP_SERVER 服务！port={self.port}")
+      shutdown_local_server(ip='127.0.0.1', port=self.port)
 
 
 # app 服务进程启动
-def start_app_server_process(server_config: Dict[str, Any]) -> None:
+def start_app_server_process(server_config: Dict[str, Any], log_queue: Optional[Queue] = None) -> None:
+  try:
+    configure_logging('child', log_queue)
+  except Exception:
+    pass  # 日志通道初始化失败不拖死服务进程
   port = server_config.get('port', 5050)
   app_server = AppServer(port=port)
   app_server.start()
@@ -78,8 +81,9 @@ def start_app_server() -> AppServerRunningData:
 
     app_server_process = Process(
       target=start_app_server_process,
-      args=(server_config,),
+      args=(server_config, get_log_queue()),
       name='app_server_process',
+      daemon=True,
     )
 
     # 启动进程 APP 服务进程
@@ -88,21 +92,21 @@ def start_app_server() -> AppServerRunningData:
   app_server_port = 5050
   max_port_attempts = 100
   attempts = 0
-  while check_local_connection(ip='0.0.0.0', port=app_server_port):
-    APP_LOGGER.warning(f"APP_SERVER 待启动服务端口被占用: {app_server_port}")
+  while is_local_port_occupied(app_server_port):
+    APPSRV_LOGGER.warning(f"APP_SERVER 待启动服务端口被占用: {app_server_port}")
     app_server_port += 1
     attempts += 1
     if attempts >= max_port_attempts:
-      APP_LOGGER.error(f"APP_SERVER 连续 {max_port_attempts} 个端口均被占用，无法启动服务！")
+      APPSRV_LOGGER.error(f"APP_SERVER 连续 {max_port_attempts} 个端口均被占用，无法启动服务！")
       return {"success": False, "port": app_server_port}
 
-  APP_LOGGER.info(f"APP_SERVER 准备启动: prot {app_server_port}")
+  APPSRV_LOGGER.info(f"APP_SERVER 准备启动: prot {app_server_port}")
 
   _start_server(port=app_server_port)
   time.sleep(1)
   result: bool = is_local_server_running(port=app_server_port, retry=20, caller='APP_SERVER_START')
 
   if not result:
-    APP_LOGGER.error(f"APP_SERVER 准备启动失败! port={app_server_port}")
+    APPSRV_LOGGER.error(f"APP_SERVER 准备启动失败! port={app_server_port}")
 
   return {"success": result, "port": app_server_port}

@@ -1,25 +1,31 @@
 # -*- coding: utf-8 -*-
-import os
-import json
 import copy
-from typing import Optional
+import os
+from typing import ClassVar, Dict, List, Optional
 
-from PyQt5.QtWidgets import QDialog, QVBoxLayout, QStackedWidget, QWidget
-from PyQt5.QtWebEngineWidgets import QWebEngineView
-from PyQt5.QtCore import Qt, QUrl, QEvent, pyqtSignal
-from PyQt5.QtWebChannel import QWebChannel
-from lib.TInteractObject import TInteractObj
-from lib.decorate import (create_thread, error_catch)
-from lib.webview_lib import get_webview_dialog_config, WebLoadingWidget, setup_devtools
-from lib.utils_lib import (ConfigFileManager)
-from lib.app_lib import is_app_server_running
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal
+from PySide6.QtWebChannel import QWebChannel
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
+from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWidgets import QDialog, QStackedWidget, QVBoxLayout, QWidget
+
 from app_types.app_gui_types import AppServerRunningData
-from config.work_file import (DEFAULT_WORK_DIR, WORK_FILE_DICT, DOWNLOAD_CONFIG_PATH)
-from lib.logger_lib import APP_LOGGER
+from app_types.download_types import (
+  DownloadProxyItem,
+  GetDownloadProxyListResult,
+  UpdateDownloadProxyParams,
+)
+from app_types.qt_bridge_types import EventHandler, QtBridgeEvent, RequestHandler
+from config.theme import qc
+from config.work_file import DEFAULT_WORK_DIR, DOWNLOAD_CONFIG_PATH, WORK_FILE_DICT
+from lib.bridge_lib import BridgeDispatcher
+from lib.TInteractObject import TInteractObj
+from lib.utils_lib import ConfigFileManager
+from lib.webview_lib import WebLoadingWidget, get_webview_dialog_config, resolve_webview_url, setup_devtools
 
 
 class DownloadProxyConfigDialog(QDialog):
-  close_signal: pyqtSignal = pyqtSignal()
+  close_signal: Signal = Signal()
 
   def __init__(
       self,
@@ -46,6 +52,8 @@ class DownloadProxyConfigDialog(QDialog):
     self.download_config_manager: ConfigFileManager = download_config_manager
     self.app_sever_running_data: Optional[AppServerRunningData] = app_sever_running_data
     self._devtools_view: Optional[QWebEngineView] = None
+    # 强引用持有 dispatcher：bound method 若被 GC 会断开信号连接，前端请求全部超时
+    self._bridge: Optional[BridgeDispatcher[DownloadProxyConfigDialog]] = None
 
     self.init()
 
@@ -62,11 +70,11 @@ class DownloadProxyConfigDialog(QDialog):
     # 定位到屏幕中心
     self.setGeometry(x0, y0, width, height)
 
-    def receive(message: str):
-      self.receive(message)
-
     # 创建 QWebEngineView 实例
     webview = QWebEngineView()
+    # 隐藏期间 RWHV 仍按 widget 几何产帧，先撑到弹窗尺寸：
+    # 否则首帧按初始小尺寸产出，loadFinished 切栈时会先闪一帧「小画面→全屏」
+    webview.resize(self.contentsRect().size())
 
     # 禁用右键菜单
     webview.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -74,7 +82,14 @@ class DownloadProxyConfigDialog(QDialog):
 
     current_page = webview.page()
     interact_obj = TInteractObj()
-    interact_obj.js2qt_signal.connect(receive)
+    self._bridge = BridgeDispatcher(
+      send=interact_obj.send_qt2js_dict_msg,
+      request_handlers=self._REQUEST_HANDLERS,
+      event_handlers=self._EVENT_HANDLERS,
+      handler_context=self,
+      tag='downloadProxy',
+    )
+    interact_obj.js2qt_signal.connect(self._bridge.dispatch)
     web_channel = QWebChannel(current_page)
     # 注册信号传递对象
     web_channel.registerObject('downloadProxy', interact_obj)
@@ -83,14 +98,29 @@ class DownloadProxyConfigDialog(QDialog):
     self.web_channel = web_channel
     self.interact_obj = interact_obj
 
-    # 页面加载完成
-    def page_loaded(result):
-      if result:
-        self.webview.page().runJavaScript("window.location.href = '#/downloadProxy';")
-
     current_page.setZoomFactor(zoom)
     current_page.setWebChannel(web_channel)
-    webview.loadFinished.connect(page_loaded)
+    # 底色与页面 :root 暖调背景一致，避免隐藏→显示切换时 underlay 颜色差异
+    current_page.setBackgroundColor(qc('WINDOW_BG'))
+    # Qt6 剪贴板双重门控：ClipboardReadWrite 授权供 navigator.clipboard.writeText，
+    # JavascriptCanAccessClipboard 供前端 execCommand('copy') 回退路径
+    webview.settings().setAttribute(
+      QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard,
+      True,
+    )
+
+    def _on_feature_permission_requested(
+      security_origin: QUrl,
+      feature: QWebEnginePage.Feature,
+    ) -> None:
+      if feature == QWebEnginePage.Feature.ClipboardReadWrite:
+        current_page.setFeaturePermission(
+          security_origin,
+          feature,
+          QWebEnginePage.PermissionPolicy.PermissionGrantedByUser,
+        )
+
+    current_page.featurePermissionRequested.connect(_on_feature_permission_requested)
 
     # 加载中占位组件
     loading_widget = WebLoadingWidget()
@@ -112,16 +142,11 @@ class DownloadProxyConfigDialog(QDialog):
     # F12 打开内嵌 DevTools
     self._devtools_view = setup_devtools(webview, self)
 
-    # 检查 APP_SERVER 是否正常启动
-    if is_app_server_running(self.app_sever_running_data):
-      app_server_port = self.app_sever_running_data.get('port', 5050)
-      local_server_url = f"http://127.0.0.1:{app_server_port}/static/web/apps/configEdit/index.html"
-      APP_LOGGER.info(f"[download_proxy_config_dialog]以本地服务方式加载编辑页面: {local_server_url}")
-      current_page.load(QUrl(local_server_url))
-    else:
-      web_path = os.path.abspath('./appServer/static/web/apps/configEdit/index.html')
-      APP_LOGGER.info(f"[download_proxy_config_dialog]以离线文件方式加载编辑页面: {web_path}")
-      current_page.load(QUrl.fromLocalFile(web_path))
+    # 页面入口与 hash 路由；base url 经 resolve_webview_url 统一解析
+    # （app_env.WEBVIEW_BASE_URL_TEMPLATE 模板 → APP_SERVER → 离线文件兜底）
+    web_route = '#/downloadProxy'
+    web_page_path = '/apps/configEdit/index.html'
+    current_page.load(resolve_webview_url(web_page_path, web_route, self.app_sever_running_data, tag='downloadProxy'))
 
     layout = QVBoxLayout()
     layout.setContentsMargins(0, 0, 0, 0)
@@ -134,52 +159,46 @@ class DownloadProxyConfigDialog(QDialog):
 
     self.close_signal.connect(close_dialog)
 
+  def showEvent(self, event: QEvent) -> None:
+    super().showEvent(event)
+    # 栈内隐藏期间仍标记页面可见：webview 持续产帧，loadFinished 切换时无首帧空窗黑闪
+    QTimer.singleShot(0, lambda: self.webview.page().setVisible(True))
+
   def closeEvent(self, event: QEvent) -> None:
+    if self._bridge is not None:
+      self._bridge.shutdown()
     if self.loading_widget is not None:
       self.loading_widget.stop()
     if self._devtools_view is not None:
       self._devtools_view.close()
     event.accept()
 
-  @create_thread
-  def send_qt2js_dict_msg(self, data: dict) -> None:
-    self.interact_obj.send_qt2js_dict_msg(data)
+  def _handle_close_requested(self, _event: QtBridgeEvent) -> None:
+    self.close_signal.emit()
 
-  @create_thread
-  @error_catch(error_msg='处理web接受信息异常')
-  def receive(self, message: str) -> None:
-    event_dict: dict = json.loads(message)
-    msg_type = event_dict.get('type')
-    if msg_type == 'request':
-      self._request(event_dict)
+  def _handle_get_download_proxy_list(self, _params: dict) -> GetDownloadProxyListResult:
+    download_proxy_list: List[DownloadProxyItem] = self.download_config_manager.get_list(key='download_proxy_list')
+    return {"list": download_proxy_list}
 
-  def _request(self, event: dict) -> None:
-    msg_type = event.get('type')
-    name = event.get('name')
-    action_id = event.get('action_id')
-    extra = event.get('extra', {})
-    params = event.get('params', {})
-    if msg_type != 'request':
-      return
+  def _handle_update_download_proxy(self, params: UpdateDownloadProxyParams) -> None:
+    if not isinstance(params, dict):
+      raise ValueError('请求参数必须是对象')
+    if 'download_proxy_list' not in params:
+      raise KeyError('download_proxy_list')
+    download_proxy_list = params['download_proxy_list']
+    if not isinstance(download_proxy_list, list) or not all(
+        isinstance(item, dict) for item in download_proxy_list
+    ):
+      raise ValueError('download_proxy_list 必须是代理配置对象数组')
+    if not self.download_config_manager.set('download_proxy_list', download_proxy_list):
+      raise RuntimeError('下载代理配置保存失败，请查看应用日志')
 
-    def send_response(data: any = None):
-      self.send_qt2js_dict_msg({
-        "type": msg_type,
-        "name": name,
-        "data": data,
-        "action_id": action_id or '',
-        "extra": extra,
-      })
+  _REQUEST_HANDLERS: ClassVar[Dict[str, RequestHandler['DownloadProxyConfigDialog']]] = {
+    '/download_proxy/list': _handle_get_download_proxy_list,
+    '/download_proxy/update': _handle_update_download_proxy,
+  }
 
-    # 获取下载代理配置列表
-    if name == 'get_download_proxy':
-      download_proxy_list = self.download_config_manager.get_list(key='download_proxy_list')
-      send_response({"list": download_proxy_list})
-    # 更新下载代理配置列表
-    elif name == 'update_download_proxy':
-      download_proxy_list = params.get('download_proxy_list', [])
-      self.download_config_manager.set(
-        'download_proxy_list',
-        download_proxy_list,
-      )
-      self.close_signal.emit()
+  # 事件名称 → handler 映射（单向事件，无需回包）
+  _EVENT_HANDLERS: ClassVar[Dict[str, EventHandler['DownloadProxyConfigDialog']]] = {
+    'download_proxy.close_requested': _handle_close_requested,
+  }

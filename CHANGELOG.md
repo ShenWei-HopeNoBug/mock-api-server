@@ -1,0 +1,84 @@
+# Changelog
+
+本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范。
+
+> v0.1.5 之前的记录由 git 提交历史与 `dist/` 产物目录回填，仅记要点。
+
+## [Unreleased]
+
+### Added
+
+- MCP agent 引导体系：`appServer/static/docs/mcp/` 入库文档集（索引/命中机制/CRUD 配方/变体/生命周期 5 篇）+ `get_mock_guide` 工具（url/file_path/content 三通道）+ initialize `instructions` 注入 + 工具 docstring 机制摘要 + mutation 返回 `requires_restart` 标记
+- 测试组 MCP 工具面：`list/get/create/update/delete/enable/disable` 测试组、`get_enabled_test_group` 探针、`copy_api_to_test_group`，`create_mock_api` 新增 `group_id`（组内直建，悬空组拒绝）、`list_mock_apis` 新增 `group_id` 过滤；文档集 +`TEST_GROUPS.md`
+- 静态资源造数引导：`list_mock_assets` 工具分页列出 `work_dir/static` 可用文件与现成 URL（默认 `127.0.0.1`，`use_lan_ip` 切局域网；`kind`/`name_like` 过滤、mtime 倒序），instructions/CRUD_GUIDE 配套引导防编造不可达图/视频外链
+- 空库造数 grounding：文档集声明 `response` 原样透传为 HTTP 响应体（mock 层无信封包装）、`CRUD_GUIDE` 新增 §10 响应契约来源 SOP（MITMPROXY 抓包记录优先 → 空库常态 → 索要真实样例/声明假设）与端到端对照样例，instructions/docstring 同步，防 agent 空库无参考时逆向安装目录
+- 工程文件补齐：MIT `LICENSE`、`CHANGELOG.md`、`.editorconfig`、`.python-version`
+- `pyproject.toml` 补充 `readme`/`license`/`authors` 元数据与 ruff lint 配置（`E4,E7,E9,F,I` 保守规则集）
+
+### Changed
+
+- `.gitignore` 收窄 `/appServer/*` 为仅忽略 `static/web`、`static/web-v3` 产物目录：`static/docs/mcp/` agent 文档源转正入库
+- `.gitignore` 重写：移除 JS 模板残留，补齐 `.venv`、`*.pyc`、`.ruff_cache`、`.pytest_cache`、`mockServer.*.spec` 等 Python 产物忽略项
+- `README.md` 补充开发工作流命令一览
+- 日志统一：运行时 `print` 全部迁移至分域 logger（APP/MOCK/STATIC/CATCH/MCP/APPSRV/DB/DOWNLOAD），`error_catch` 记录完整堆栈，werkzeug access 日志降级
+- 安全面收敛：`app_server` 绑定地址由 `0.0.0.0` 收敛至 `127.0.0.1`；`/system/shutdown` 改为 `POST` 并仅接受本机回环来源；两服务系统路由收敛为 `register_system_routes` 共享注册
+- `README.md` 新增「网络暴露面」节，说明各服务绑定地址与 LAN 可达范围
+- `white_download_log`/`white_log` 拼写修正为 `write_download_log`/`write_log`
+- `app-icon.png` 移至 `tools/`（作为 `ico_transform.py` 输入源）
+- 清理 `lib/file_lib.py`/`lib/hash_lib.py` 尾部 `__main__` 测试代码
+
+### Removed
+
+- 死代码清理：删除 `lib/backup_lib.py`；工作目录不再创建 `server/backup/`；删除未使用的 `STATIC_MATCH_CACHE_LIMIT` 常量与 `_is_video` 方法
+
+### Fixed
+
+- 修复 MCP 工具 `Optional[str]` JSON 内容参数（`update_mock_api` 的 response/params、`update_response_variant` 的 response、list 类 `*_like` 模糊词）被 SDK `pre_parse_json` 预解析成 dict/list 后遭 pydantic 校验拒绝的问题：参数注解改为 `Union[str, dict, list]`，函数体统一 `_jsonish_str` 还原为 JSON 字符串，字符串与对象两种输入均可用
+- 修复 PyInstaller `-w` 打包态下 `print()` 与 `StreamHandler` 因 `sys.stdout`/`sys.stderr` 为 `None` 崩溃的隐患
+
+## [0.1.5] - 2026-10-31
+
+### Added
+
+- `PROJECT_REVIEW_REPORT.md` 项目评审报告留档
+- `docs/README.md` 文档地图与归置规范；`docs/v0_1_5/` 方案文档体系
+
+### Changed
+
+- 依赖管理迁移至 `uv` + `pyproject.toml` + `uv.lock`，移除 `requirements*.txt`、`package.txt`、`gen_requirements.py`
+- 版本号单源化：`config/globals.py` 改由 `tomllib` 读取 `pyproject.toml`
+- `.gitattributes` 统一文本 LF 行尾
+
+## [0.1.4] - 2026-10-08
+
+### Changed
+
+- 代理/下载配置界面优化，异常 catch 处理抽象，协议处理完善
+
+## [0.1.3] - 2026-09-06
+
+### Added
+
+- 静态资源限速体系：令牌桶、漏桶、Sliding Window、Progressive Delay、Random Jitter 策略
+- 响应变体唯一启用支持
+
+### Changed
+
+- SQLite 存储重构：mock 数据由 JSON 文件迁入 `mock.db`（schema 版本化管理）
+- Python 升级至 3.13.15，依赖包版本同步调整
+
+### Fixed
+
+- 视频全量下载失败问题修复
+
+## [0.0.5] - 2026-07-08
+
+### Changed
+
+- 编辑 mock 数据的 webview 页面替换为 web-v3 版本
+
+## [0.0.3] - 2025-05-04
+
+### Added
+
+- 早期版本：PyQt5 GUI + Flask 本地 mock 服务，mock 数据管理与代理抓包基础能力

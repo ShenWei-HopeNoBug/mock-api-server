@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
-from PyQt5.QtWidgets import QWidget, QMessageBox
-
 import copy
-from lib.decorate import error_catch
-from qt_ui.list_edit_module.win_ui import Ui_Form
-from qt_win.text_input_dialog import TextInputDialog
 
+from PySide6.QtWidgets import QWidget
+
+from lib.decorate import error_catch
 from qt_ui.list_edit_module import module_style
+from qt_ui.list_edit_module.win_ui import Ui_Form
+from qt_ui.message_box import msg_question
+from qt_win.text_input_dialog import TextInputDialog
 
 
 class ListEditModule(QWidget, Ui_Form):
@@ -29,15 +30,7 @@ class ListEditModule(QWidget, Ui_Form):
   # 绑定事件
   def add_events(self):
     def clear():
-      reply = QMessageBox.question(
-        self,
-        '消息',
-        '确认要清空列表数据？',
-        QMessageBox.Yes | QMessageBox.No,
-        QMessageBox.No,
-      )
-
-      if reply == QMessageBox.Yes:
+      if msg_question(self, '消息', '确认要清空列表数据？'):
         self.clear()
 
     def add():
@@ -119,7 +112,7 @@ class ListEditModule(QWidget, Ui_Form):
   def add(self) -> bool:
     text_input_dialog = TextInputDialog(title='新增')
     text_input_dialog.confirm_signal.connect(self.set_edit_text)
-    text_input_dialog.exec_()
+    text_input_dialog.exec()
 
     def is_valid():
       return self.check_edit_valid(
@@ -154,7 +147,7 @@ class ListEditModule(QWidget, Ui_Form):
     old_text = self.listWidget.item(self.select_row).text()
     text_input_dialog = TextInputDialog(text=old_text, title='编辑')
     text_input_dialog.confirm_signal.connect(self.set_edit_text)
-    text_input_dialog.exec_()
+    text_input_dialog.exec()
 
     def is_valid():
       return self.check_edit_valid(

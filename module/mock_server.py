@@ -1,39 +1,13 @@
 # -*- coding: utf-8 -*-
-import time
-import os
-from config.work_file import (
-  MOCK_SERVER_CONFIG_PATH,
-  STATIC_DIR,
-)
-from config.enum import SERVER
-from config.route import (STATIC_DELAY_ROUTE, SYSTEM_ROUTE, MOCK_API_ROUTE)
-from lib.decorate import create_thread, error_catch
-from lib.logger_lib import APP_LOGGER
-from lib.work_file_lib import create_work_files
-from lib.app_lib import get_mock_api_data_list
-from lib.server_lib import (
-  AssetsReplaceFunc,
-  ClientStateManager,
-  MockRequestHandler,
-  MockRequestParseError,
-  StaticFileHandler,
-  ThreadSafeLRUCache,
-  create_assets_replace_func,
-  parse_flask_request,
-)
-from lib.db import MockDBCache
-from lib.utils_lib import (
-  JsonFormat,
-  create_md5,
-  remove_url_domain,
-  remove_url_query,
-  get_ip_address,
-  shutdown_local_server,
-  is_local_server_running,
-)
 import json
-from typing import Dict, List, Optional
-from app_types.db_types import ApiData, ApiResponseVariant
+import logging
+import os
+from typing import Dict, List, Optional, Tuple
+
+from flask import Flask, jsonify, make_response, request
+from flask_cors import CORS
+
+from app_types.db_types import ApiData, ApiQuery, ApiResponseVariantMeta
 from app_types.mock_server_types import (
   ClientStateResult,
   FlaskRouteResult,
@@ -48,8 +22,41 @@ from app_types.mock_server_types import (
   Route,
   VariantMeta,
 )
-from flask import (Flask, request, jsonify, make_response)
-from flask_cors import CORS
+from app_types.static_file_types import AssetsReplaceFunc
+from config.default import DEFAULT_THROTTLE_STRATEGY
+from config.enum import SERVER
+from config.route import MOCK_API_ROUTE, STATIC_DELAY_ROUTE, SYSTEM_ROUTE
+from config.work_file import (
+  MOCK_SERVER_CONFIG_PATH,
+  STATIC_DIR,
+)
+from lib.app_lib import get_mock_api_data_list
+from lib.db import MockDBCache
+from lib.decorate import create_thread, error_catch
+from lib.logger_lib import MOCK_LOGGER
+from lib.server_lib import (
+  ClientStateManager,
+  MockRequestHandler,
+  MockRequestParseError,
+  ThreadSafeLRUCache,
+  parse_flask_request,
+  register_system_routes,
+)
+from lib.static_file_lib import (
+  StaticFileHandler,
+  create_assets_replace_func,
+)
+from lib.throttle_lib import create_throttle
+from lib.utils_lib import (
+  JsonFormat,
+  create_md5,
+  get_ip_address,
+  is_local_server_running,
+  remove_url_domain,
+  remove_url_query,
+  shutdown_local_server,
+)
+from lib.work_file_lib import create_work_files
 
 
 class MockServer:
@@ -70,6 +77,8 @@ class MockServer:
     self.response_delay: int = response_delay
     # 全局静态资源请求加载速率
     self.static_load_speed: int = static_load_speed
+    # 静态资源限速策略
+    self.throttle_strategy: str = DEFAULT_THROTTLE_STRATEGY
     # 客户端状态管理器
     self.client_state_manager: ClientStateManager = ClientStateManager(
       limit=SERVER.DEVICE_STATE_LIMIT
@@ -119,78 +128,134 @@ class MockServer:
 
       # 如果设置了静态资源返回延时，添加内置延时动态匹配路由
       if self.static_load_speed > 0:
-        route_list.extend(STATIC_DELAY_ROUTE)
+        route_list.append(STATIC_DELAY_ROUTE)
 
       self.static_match_route = route_list
 
-  # 创建并保存 mock_api_map
-  def create_api_map(self) -> MockApiMap:
-    """
-    构建 mock api 轻量匹配映射
+      # 静态资源限速策略
+      throttle_strategy: str = mock_server_config.get('throttle_strategy', DEFAULT_THROTTLE_STRATEGY)
+      self.throttle_strategy = throttle_strategy
 
-    1. 从 DB 加载全部启用状态的 mock 数据；
-    2. 逐条遍历，按 api_data 启用的变体列表构建元数据；
-    3. 生成 request_key -> response_key -> ApiMatchMeta 的匹配映射；
-    4. 不加载 response 文本，不解析 JSON，不关闭 DB，响应体由 MockRequestHandler 按需加载。
+  # 把一条 api_data 行折算为 ApiMatchMeta 写入指定 map
+  def __insert_map_entry(
+      self,
+      mock_api_map: MockApiMap,
+      row_data: ApiData,
+      variant_metas_by_api: Dict[str, Dict[str, ApiResponseVariantMeta]],
+  ) -> None:
     """
-    mock_api_map: MockApiMap = {}
-    # 所有的 mock 数据列表（MITMPROXY 在前、USER 在后，各自按 created_at 旧→新排序，仅启用状态）
+    单条 mock 数据 → 匹配映射建行（base_map/group_map 公共逻辑）
+
+    同 request_key/response_key 后者覆盖前者：调用方按期望优先级控制插入顺序。
+    """
+    data = {**SERVER.MOCK_API_DATA_DEFAULTS, **row_data}
+    api_data_id: str = data['id']
+    method: str = data['method']
+    params: str = data['params']
+    request_content_type: str = data.get('request_content_type', 'NONE')
+    url: str = data['url']
+    # 去掉域名
+    route: str = remove_url_domain(url)
+    # GET 请求去掉 query 参数
+    if method == 'GET':
+      route = remove_url_query(route)
+
+    # 请求查询键名
+    request_key: str = self.__get_request_dict_key(route, method, request_content_type)
+
+    # 创建 api 匹配映射
+    if request_key not in mock_api_map:
+      mock_api_map[request_key] = {}
+
+    try:
+      # 响应数据查询键名
+      response_key: str = self.__get_response_dict_key(
+        method,
+        request_content_type,
+        self.__get_params_json_string(params),
+      )
+
+      # 启用的变体元数据列表（按 response_variant_ids 顺序，未在列表中的排最后）
+      order_map = {v: i for i, v in enumerate(data['response_variant_ids'])}
+      variant_metas: List[VariantMeta] = [
+        {'id': m['id'], 'timeout': m['timeout']}
+        for m in sorted(
+          variant_metas_by_api.get(api_data_id, {}).values(),
+          key=lambda m: order_map.get(m['id'], len(order_map)),
+        )
+      ]
+
+      mock_api_map[request_key][response_key] = {
+        'api_data_id': api_data_id,
+        'timeout': data['timeout'],
+        'variants': variant_metas,
+      }
+    except Exception as e:
+      MOCK_LOGGER.warning(f'mock 数据匹配映射构建失败，已跳过：\n - {method} {route} {params}\n - 错误：{e}')
+
+  # 创建并保存 mock_api_map / group_api_map
+  def create_api_map(self) -> Tuple[MockApiMap, Optional[MockApiMap]]:
+    """
+    构建 mock api 轻量匹配映射（base_map, group_map）
+
+    1. base_map：MOCK_API_TYPE_PRIORITY 白名单内启用数据（天然排除 TEST_GROUP）；
+    2. group_map：仅当前启用组的单份快照（Optional[MockApiMap]），组内 created_at/id
+       正序保持「后者覆盖前者」；无启用组 → None；
+    3. 两层共用一次变体元数据批量查询；不加载 response 文本，不解析 JSON，不关闭 DB，
+       响应体由 MockRequestHandler 按需加载；
+    4. 「启动即冻结」：组数据与启用态在进程生命周期内不可变，任何变更需重启服务生效。
+    """
+    base_map: MockApiMap = {}
+    group_map: Optional[MockApiMap] = None
+    # 所有的 mock 数据列表（按 MOCK_API_TYPE_PRIORITY 优先级分段，段内 created_at/id 正序，仅启用状态）
     mock_api_data_list: List[ApiData] = get_mock_api_data_list(work_dir=self.work_dir, enabled=True)
 
     mock_db = MockDBCache.get(self.work_dir)
 
-    for row_data in mock_api_data_list:
-      data = {**SERVER.MOCK_API_DATA_DEFAULTS, **row_data}
-      api_data_id: str = data['id']
-      method: str = data['method']
-      params: str = data['params']
-      request_content_type: str = data.get('request_content_type', 'NONE')
-      url: str = data['url']
-      # 去掉域名
-      route: str = remove_url_domain(url)
-      # GET 请求去掉 query 参数
-      if method == 'GET':
-        route = remove_url_query(route)
-
-      # 请求查询键名
-      request_key: str = self.__get_request_dict_key(route, method, request_content_type)
-
-      # 创建 api 匹配映射
-      if request_key not in mock_api_map:
-        mock_api_map[request_key] = {}
-
-      try:
-        # 响应数据查询键名
-        response_key: str = self.__get_response_dict_key(
-          method,
-          request_content_type,
-          self.__get_params_json_string(params),
+    # 仅当前启用组的条目（created_at/id 正序）；无启用组或查询失败 → 快照 None（等价无组语义）
+    group_rows: List[ApiData] = []
+    try:
+      enabled_group_id = mock_db.get_enabled_test_group_id()
+      if enabled_group_id:
+        group_rows = mock_db.get_api_list(
+          ApiQuery(api_type='TEST_GROUP', enabled=True, group_id=enabled_group_id)
         )
+    except Exception as e:
+      MOCK_LOGGER.warning(f'测试组数据批量查询失败，按无组数据处理：{e}')
 
-        # 获取启用的变体元数据列表（按 response_variant_ids 顺序）
-        variants: List[ApiResponseVariant] = mock_db.get_variants_by_api_id(api_data_id, enabled=True)
-        variant_metas: List[VariantMeta] = [
-          {'id': v['id'], 'timeout': v['timeout']}
-          for v in variants
-        ]
+    # 一次批量查询全部启用变体的轻量元数据并按 api_data_id 分组（id 键保持查询序），
+    # 替代逐行 get_variants_by_api_id 的 N+1 查询与 response 大文本加载；
+    # 查询失败时降级为空映射，所有接口走主响应兜底而非整个 map 构建失败
+    variant_metas_by_api: Dict[str, Dict[str, ApiResponseVariantMeta]] = {}
+    try:
+      api_data_ids: List[str] = (
+        [row['id'] for row in mock_api_data_list] + [row['id'] for row in group_rows]
+      )
+      for m in mock_db.get_variant_metas_by_api_ids(api_data_ids, enabled=True):
+        variant_metas_by_api.setdefault(m['api_data_id'], {})[m['id']] = m
+    except Exception as e:
+      MOCK_LOGGER.warning(f'变体元数据批量查询失败，全部接口降级为主响应：{e}')
 
-        mock_api_map[request_key][response_key] = {
-          'api_data_id': api_data_id,
-          'timeout': data['timeout'],
-          'variants': variant_metas,
-        }
-      except Exception as e:
-        print(f'mock 数据匹配映射构建失败，已跳过：\n - {method} {route} {params}\n - 错误：{e}')
+    for row_data in mock_api_data_list:
+      self.__insert_map_entry(base_map, row_data, variant_metas_by_api)
+
+    # 组快照：组内行序 = created_at/id 正序，同 key 后者覆盖前者
+    if group_rows:
+      group_inner_map: MockApiMap = {}
+      for row_data in group_rows:
+        self.__insert_map_entry(group_inner_map, row_data, variant_metas_by_api)
+      group_inner_map = {k: v for k, v in group_inner_map.items() if v}
+      group_map = group_inner_map or None
 
     # 过滤掉所有 mock 数据均处理失败而残留的空字典
-    mock_api_map = {k: v for k, v in mock_api_map.items() if v}
-    return mock_api_map
+    base_map = {k: v for k, v in base_map.items() if v}
+    return base_map, group_map
 
   # 启动本地 mock 服务
   @create_thread
   def start_server(self) -> None:
-    print('>' * 10, '本地 mock 服务启动...')
-    mock_api_map: MockApiMap = self.create_api_map()
+    MOCK_LOGGER.info('>' * 10 + ' 本地 mock 服务启动...')
+    mock_api_map, group_api_map = self.create_api_map()
 
     root_path: str = os.path.abspath(self.work_dir)
     static_folder: str = self.static_url_path.lstrip('/')
@@ -203,23 +268,39 @@ class MockServer:
 
     # 配置跨域
     resources: Dict[str, Dict[str, str]] = {
-      f"{self.static_url_path}/*": {"origins": "*"},
+      f"{self.static_url_path}/*": {"origins": "*", "allow_headers": "*"},
     }
 
-    cache: ThreadSafeLRUCache[bool] = ThreadSafeLRUCache(limit=SERVER.STATIC_MATCH_CACHE_LIMIT)
+    # 限速策略（throttle_strategy 来自手工可编辑的 JSON 配置，策略名非法导致
+    # create_throttle 返回 None 时回退默认策略，避免静态请求空引用全 500）
+    MOCK_LOGGER.info(f'当前生效的静态资源限速策略：{self.throttle_strategy}')
+    throttle_strategy = create_throttle(
+      strategy=self.throttle_strategy,
+      speed_kbps=self.static_load_speed,
+      max_delay=SERVER.STATIC_MATCH_MAX_DELAY_SECONDS,
+    )
+    if throttle_strategy is None and self.throttle_strategy != DEFAULT_THROTTLE_STRATEGY:
+      MOCK_LOGGER.warning(
+        f'限速策略创建失败，回退默认策略：{self.throttle_strategy} -> {DEFAULT_THROTTLE_STRATEGY}')
+      throttle_strategy = create_throttle(
+        strategy=DEFAULT_THROTTLE_STRATEGY,
+        speed_kbps=self.static_load_speed,
+        max_delay=SERVER.STATIC_MATCH_MAX_DELAY_SECONDS,
+      )
+
     static_handler: StaticFileHandler = StaticFileHandler(
       work_dir=self.work_dir,
-      static_url_path=self.static_url_path,
       static_load_speed=self.static_load_speed,
       static_folder=static_folder,
-      cache=cache,
       max_delay=SERVER.STATIC_MATCH_MAX_DELAY_SECONDS,
+      throttle_strategy=throttle_strategy,
     )
 
     response_cache: ThreadSafeLRUCache[MockApiEntry] = ThreadSafeLRUCache(limit=SERVER.RESPONSE_CACHE_LIMIT)
 
     mock_handler: MockRequestHandler = MockRequestHandler(
       mock_api_map=mock_api_map,
+      group_api_map=group_api_map,
       work_dir=self.work_dir,
       response_cache=response_cache,
       response_delay=self.response_delay,
@@ -228,26 +309,28 @@ class MockServer:
       replace_assets=self.replace_assets,
     )
 
-    for static_route in self.static_match_route:
+    for idx, static_route in enumerate(self.static_match_route):
       if not static_route.startswith('/'):
         continue
-      resources[f"{static_route}/*"] = {"origins": "*"}
-      app.route(f'{static_route}/<path:path>', methods=['GET'])(static_handler.match)
+      resources[f"{static_route}/*"] = {"origins": "*", "allow_headers": "*"}
 
-    @app.route('/ping', methods=['GET'])
-    def ping() -> FlaskRouteResult:
-      return jsonify({'data': 'pong!'})
+      def _make_static_view(handler: StaticFileHandler, endpoint_name: str):
+        def _static_view(path: str) -> FlaskRouteResult:
+          return handler.match(path=path, request_headers=request.headers)
 
-    @app.route(f"{SYSTEM_ROUTE}/shutdown", methods=['GET'])
-    def server_shutdown() -> FlaskRouteResult:
-      @create_thread(daemon=True)
-      def delayed_shutdown() -> None:
-        APP_LOGGER.info('MOCK_SERVER 服务收到 shutdown 指令！正在关闭服务...')
-        time.sleep(0.5)
-        self.shutdown()
+        _static_view.__name__ = endpoint_name
+        return _static_view
 
-      delayed_shutdown()
-      return jsonify({'data': 'shutting down'})
+      app.route(f'{static_route}/<path:path>', methods=['GET'], endpoint=f'static_{idx}')(
+        _make_static_view(static_handler, f'static_{idx}')
+      )
+
+    register_system_routes(
+      app=app,
+      server_name='MOCK_SERVER',
+      on_shutdown=self.shutdown,
+      logger=MOCK_LOGGER,
+    )
 
     @app.route(f"{MOCK_API_ROUTE}/<path:path>", methods=['GET', 'POST'])
     def request_api(path: str) -> FlaskRouteResult:
@@ -271,6 +354,8 @@ class MockServer:
       return make_response(result)
 
     CORS(app, resources=resources)
+    # 关闭 werkzeug access 日志，避免 /ping 健康检查刷屏
+    logging.getLogger('werkzeug').setLevel(logging.ERROR)
     app.run(host='0.0.0.0', port=self.port, threaded=True)
 
   # 停止本地 mock 服务
@@ -282,7 +367,7 @@ class MockServer:
       caller='MOCK_SERVER_SHUTDOWN',
     )
     if result:
-      APP_LOGGER.info(f"即将关闭 MOCK_SERVER 服务！port={self.port}")
+      MOCK_LOGGER.info(f"即将关闭 MOCK_SERVER 服务！port={self.port}")
       shutdown_local_server(ip='0.0.0.0', port=self.port)
 
   @error_catch(error_msg='__get_params_json_string 解析异常', error_return='{}')

@@ -1,16 +1,24 @@
 # -*- coding: utf-8 -*-
 import math
+import os
 from typing import Optional
-from PyQt5.QtWidgets import QApplication, QWidget, QVBoxLayout, QLabel, QShortcut
-from PyQt5.QtWebEngineWidgets import QWebEngineView
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QPainter, QColor, QPen, QPaintEvent, QKeySequence
+
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPaintEvent, QPen, QShortcut
+from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
+
+import app_env
+from app_types.app_gui_types import AppServerRunningData
+from config.theme import c, qc
+from lib.app_lib import is_app_server_running
+from lib.logger_lib import APP_LOGGER
 
 
 class SpinnerWidget(QWidget):
   """旋转圆环 loading 动画，纯 QPainter 绘制，无需外部资源"""
 
-  def __init__(self, parent: Optional[QWidget] = None, size: int = 44, color: QColor = QColor(120, 120, 120)) -> None:
+  def __init__(self, parent: Optional[QWidget] = None, size: int = 44, color: QColor = qc('SPINNER')) -> None:
     """初始化旋转圆环
     :param parent: 父组件
     :param size: 控件固定尺寸（正方形，像素）
@@ -47,7 +55,7 @@ class SpinnerWidget(QWidget):
     margin = 4
     rect = self.rect().adjusted(margin, margin, -margin, -margin)
     # 背景灰环（完整 360°）
-    painter.setPen(QPen(QColor(225, 225, 225), 4, Qt.SolidLine, Qt.RoundCap))
+    painter.setPen(QPen(qc('SPINNER_TRACK'), 4, Qt.SolidLine, Qt.RoundCap))
     painter.drawArc(rect, 0, 360 * 16)
     # 前景旋转弧（约 110°），起始角度随 _angle 变化产生旋转效果
     painter.setPen(QPen(self._color, 4, Qt.SolidLine, Qt.RoundCap))
@@ -60,7 +68,7 @@ class WebLoadingWidget(QWidget):
 
   def __init__(self, parent: Optional[QWidget] = None, text: str = '加载中…') -> None:
     super().__init__(parent)
-    self.setStyleSheet('background-color: rgb(250, 250, 250);')
+    self.setStyleSheet(f'background-color: {c("LOADING_BG")};')
     layout = QVBoxLayout(self)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(16)
@@ -69,7 +77,7 @@ class WebLoadingWidget(QWidget):
     self._spinner.start()
     tip: QLabel = QLabel(text, self)
     tip.setAlignment(Qt.AlignCenter)
-    tip.setStyleSheet('font-size: 14px; color: rgb(130, 130, 130); border: none; background: transparent;')
+    tip.setStyleSheet(f'font-size: 14px; color: {c("TEXT_MUTED")}; border: none; background: transparent;')
     layout.addWidget(self._spinner, alignment=Qt.AlignCenter)
     layout.addWidget(tip, alignment=Qt.AlignCenter)
 
@@ -133,3 +141,45 @@ def setup_devtools(webview: QWebEngineView, parent: QWidget) -> QWebEngineView:
   shortcut = QShortcut(QKeySequence('F12'), parent)
   shortcut.activated.connect(_toggle)
   return devtools_view
+
+
+# 离线静态资源根目录与部署前缀：构建产物拷入 appServer/static/web-v3/
+WEBVIEW_STATIC_ROOT = './appServer/static'
+WEBVIEW_DEPLOY_PREFIX = '/web-v3'
+
+
+def resolve_webview_url(
+    page_path: str,
+    route: str,
+    app_sever_running_data: Optional[AppServerRunningData] = None,
+    tag: str = 'webview',
+) -> QUrl:
+  """解析 webview 页面完整加载地址
+
+  base url 模板取自 app_env.WEBVIEW_BASE_URL_TEMPLATE（纯常量，跨项目调试改该值即可）。
+  优先级：
+  1. 模板无 {port}（dev/自定义地址，如 http://localhost:3000）→ 直拼，不探测 APP_SERVER
+  2. 模板含 {port} 且 APP_SERVER 运行中 → 替换实际端口后拼接
+  3. 其余 → file:// 离线兜底
+
+  :param page_path: 子应用入口路径，形如 /apps/<app>/index.html（不含 /web-v3 前缀）
+  :param route: hash 路由，形如 #/outputManager
+  :param app_sever_running_data: APP_SERVER 运行数据，仅模板含 {port} 时消费
+  :param tag: 日志 tag，区分调用方
+  :return: 可直接 page.load 的 QUrl
+  """
+  template = app_env.WEBVIEW_BASE_URL_TEMPLATE.strip().rstrip('/')
+  if '{port}' not in template:
+    url = f'{template}{page_path}{route}'
+    APP_LOGGER.info(f'[{tag}]以自定义 base url 加载页面: {url}')
+    return QUrl(url)
+  if is_app_server_running(app_sever_running_data):
+    app_server_port = app_sever_running_data.get('port', 5050)
+    url = f'{template.replace("{port}", str(app_server_port))}{page_path}{route}'
+    APP_LOGGER.info(f'[{tag}]以本地服务方式加载页面: {url}')
+    return QUrl(url)
+  web_path = os.path.abspath(f'{WEBVIEW_STATIC_ROOT}{WEBVIEW_DEPLOY_PREFIX}{page_path}')
+  APP_LOGGER.info(f'[{tag}]以离线文件方式加载页面: {web_path}{route}')
+  local_url = QUrl.fromLocalFile(web_path)
+  local_url.setFragment(route.lstrip('#'))
+  return local_url

@@ -1,11 +1,22 @@
 # -*- coding: utf-8 -*-
-import json
-import functools
 import copy
-from typing import Any, Callable, List
+import functools
+import json
+from typing import Any, Callable, Dict, List
 
+from config.enum.BIZ_CODE import BIZ_SUCCESS
+from lib.logger_lib import DB_LOGGER
 from lib.utils_lib import JsonFormat
-from lib.logger_lib import APP_LOGGER
+
+
+def _ok(msg: str = '成功', **extra: Any) -> Dict[str, Any]:
+  """构造成功 OperationResult，extra 承载业务字段（如 id/affected_count）"""
+  return {"status_code": BIZ_SUCCESS, "status_msg": msg, **extra}
+
+
+def _fail(code: int, msg: str, **extra: Any) -> Dict[str, Any]:
+  """构造失败 OperationResult，extra 承载业务字段（如 id=None/affected_count=0）"""
+  return {"status_code": code, "status_msg": msg, **extra}
 
 
 def _normalize_response_variant_ids(value: Any) -> str:
@@ -55,7 +66,7 @@ def _ensure_open(default: Any = None):
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
       if self._closed:
-        APP_LOGGER.warning(f'{self.__class__.__name__} 已关闭，{method.__name__} 未执行')
+        DB_LOGGER.warning(f'{self.__class__.__name__} 已关闭，{method.__name__} 未执行')
         return copy.deepcopy(default)
       return method(self, *args, **kwargs)
 

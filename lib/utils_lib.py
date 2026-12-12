@@ -1,26 +1,26 @@
 # -*- coding: utf-8 -*-
+import copy
+import datetime
+import hashlib
+import itertools
+import json
 import os
 import re
-import copy
-import hashlib
-import time
-import itertools
-import threading
-
-import requests
-from urllib.parse import urlparse
-import json
-import psutil
-from PIL import Image
 import socket
-
-from mitmproxy.coretypes.multidict import MultiDictView
-
-from lib.decorate import error_catch
-from app_types.app_gui_types import RequestContentType
-import datetime
+import threading
+import time
 import uuid
-from typing import Union, Optional, Any, Dict, List, TypeVar
+from typing import Any, Dict, List, Optional, TypeVar, Union
+from urllib.parse import urlparse
+
+import psutil
+import requests
+from mitmproxy.coretypes.multidict import MultiDictView
+from PIL import Image
+
+from app_types.request_types import RequestContentType
+from lib.decorate import error_catch
+from lib.logger_lib import APP_LOGGER
 
 # 数值类型 TypeVar，传入 int 返回 int，传入 float 返回 float
 _NumT = TypeVar('_NumT', int, float)
@@ -75,6 +75,11 @@ def create_md5(string: Union[str, bytes] = '') -> str:
 # 生成时间戳
 def create_timestamp(time_format: str = '%Y%m%d%H%M%S') -> str:
   return datetime.datetime.now().strftime(time_format)
+
+
+# 生成抓包会话 id：capture-时间戳-8位随机尾缀（可读可排序，尾缀防同秒重启撞名）
+def generate_capture_session_id() -> str:
+  return 'capture-{}-{}'.format(create_timestamp('%Y%m%d-%H%M%S'), uuid.uuid4().hex[:8])
 
 
 # 获取链接的域名
@@ -214,6 +219,22 @@ def check_local_connection(ip: str = '0.0.0.0', port: int = 5000) -> bool:
   return False
 
 
+# 本地服务启动前的端口占用探测集：通配 + 回环（IPv4/IPv6）
+_LOCAL_LISTEN_ADDRS = ('0.0.0.0', '127.0.0.1', '::', '::1')
+
+
+# 检测指定端口是否被本机通配/回环地址监听（服务启动前调用）
+def is_local_port_occupied(port: int = 5000) -> bool:
+  # 绑 0.0.0.0 会被 127.0.0.1 独占静默劫持回环流量；
+  # 绑 127.0.0.1 会被 0.0.0.0 独占直接阻塞，两类都必须探
+  for conn in psutil.net_connections():
+    if conn.status != 'LISTEN' or not conn.laddr:
+      continue
+    if conn.laddr.port == port and conn.laddr.ip in _LOCAL_LISTEN_ADDRS:
+      return True
+  return False
+
+
 # 压缩图片
 @error_catch(error_msg='压缩图片时出错', error_return=False)
 def compress_image(input_path: str, output_path: str, quality: int = 80) -> bool:
@@ -222,11 +243,11 @@ def compress_image(input_path: str, output_path: str, quality: int = 80) -> bool
   img_compare = re.compile(img_pattern, flags=re.IGNORECASE)
 
   if len(img_compare.findall(input_path)) == 0:
-    print('待压缩图片文件格式不支持：{}'.format(input_path))
+    APP_LOGGER.warning('待压缩图片文件格式不支持：{}'.format(input_path))
     return False
 
   if not os.path.isfile(input_path):
-    print('待压缩图片不存在：{}'.format(input_path))
+    APP_LOGGER.warning('待压缩图片不存在：{}'.format(input_path))
     return False
 
   with Image.open(input_path) as img:
@@ -269,10 +290,10 @@ class ConfigFileManager:
 
     return dict_data.get(key, None)
 
-  @error_catch(error_msg='更新变量失败！')
-  def set(self, key: str, value: Any) -> None:
+  @error_catch(error_msg='更新变量失败！', error_return=False)
+  def set(self, key: str, value: Any) -> bool:
     if not key:
-      return
+      return False
 
     with open(self.path, 'r', encoding='utf-8') as fl:
       data: str = fl.read()
@@ -281,6 +302,7 @@ class ConfigFileManager:
 
     with open(self.path, 'w', encoding='utf-8') as fl:
       fl.write(JsonFormat.dumps(dict_data))
+    return True
 
   @error_catch(error_msg='列表数据 get 失败', error_return=[])
   def get_list(self, key: str) -> list:
@@ -410,7 +432,7 @@ def is_local_server_running(
 ) -> bool:
   valid_conditions = ('RUNNING', 'NOT_RUNNING')
   if retry_condition not in valid_conditions:
-    print(f"retry_condition 参数非法：{retry_condition}，将使用默认值 NOT_RUNNING")
+    APP_LOGGER.warning(f"retry_condition 参数非法：{retry_condition}，将使用默认值 NOT_RUNNING")
     retry_condition = 'NOT_RUNNING'
 
   tag = f"[{caller}] " if caller else ''
@@ -420,10 +442,10 @@ def is_local_server_running(
       response = requests.get(f"http://127.0.0.1:{port}/ping", timeout=3)
       is_running = response.status_code == 200
       status = "运行中" if is_running else "未运行"
-      print(f"{tag}第 {count} 次检测：本地{port}端口服务{status}！")
+      APP_LOGGER.debug(f"{tag}第 {count} 次检测：本地{port}端口服务{status}！")
       return is_running
     except Exception as e:
-      print(f"{tag}第 {count} 次检测：本地{port}端口服务未运行！", e)
+      APP_LOGGER.debug(f"{tag}第 {count} 次检测：本地{port}端口服务未运行！{e}")
       return False
 
   check_count = 1
@@ -449,8 +471,8 @@ def is_local_server_running(
 def shutdown_local_server(ip: str = '0.0.0.0', port: int = 5000) -> None:
   process_list = find_connection_process(ip=ip, port=port)
   if len(process_list) == 0:
-    print(f"未找到本地服务进程！port={port}")
+    APP_LOGGER.warning(f"未找到本地服务进程！port={port}")
 
   for proc in process_list:
-    print(f"正在关闭本地服务进程! port={port}", proc)
+    APP_LOGGER.info(f"正在关闭本地服务进程! port={port} {proc}")
     proc.terminate()

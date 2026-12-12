@@ -1,27 +1,33 @@
 # -*- coding: utf-8 -*-
 import os
-import time
 import threading
+import time
 import webbrowser
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from PyQt5.QtWidgets import QMenu, QAction, QApplication
-from PyQt5.QtCore import QSharedMemory
-from lib.db import MockDB, MockDBCache
-from lib.decorate import error_catch
-from lib.utils_lib import (
-  find_process,
-  create_md5,
-  is_local_server_running,
-)
-from app_types.app_gui_types import AppServerRunningData
-from app_types.db_types import ApiData, ApiQuery
-from lib.logger_lib import APP_LOGGER
 import psutil
+import win32con
 import win32gui
 import win32process
-import win32con
+from PySide6.QtCore import QSharedMemory
+from PySide6.QtWidgets import QApplication, QMenu
+
+from app_types.app_gui_types import (
+  AppServerRunningData,
+  MenuActionConfig,
+  MenuDisableConfig,
+)
+from app_types.db_types import ApiData, ApiQuery
+from config.enum import SERVER
+from lib.db import MockDB, MockDBCache
+from lib.decorate import error_catch
+from lib.logger_lib import APP_LOGGER
+from lib.utils_lib import (
+  create_md5,
+  find_process,
+  is_local_server_running,
+)
 
 
 def run_blocking_with_events(app: QApplication, func: Callable, *args: Any, **kwargs: Any) -> Any:
@@ -214,22 +220,19 @@ def get_process_windows(pid: int) -> List[int]:
 
 @error_catch(error_msg='读取 api 数据文件失败', error_return=[])
 def get_mock_api_data_list(work_dir: str = '.', enabled: Optional[bool] = None) -> List[ApiData]:
+  """按 MOCK_API_TYPE_PRIORITY 白名单一次查询 mock api 数据
+
+  返回顺序 = 类型优先级分段，段内 created_at/id 正序，供 create_api_map
+  「同 key 后者覆盖前者」语义使用；白名单外类型（如 TEST_GROUP）不参与。
+  """
   mock_db: MockDB = MockDBCache.get(work_dir)
   api_list = mock_db.get_api_list(
-    query=ApiQuery(api_type='MITMPROXY', enabled=enabled),
+    query=ApiQuery(api_types=SERVER.MOCK_API_TYPE_PRIORITY, enabled=enabled),
     reverse=False,
   )
-
-  api_list.extend(mock_db.get_api_list(
-    query=ApiQuery(api_type='MCP', enabled=enabled),
-    reverse=False),
-  )
-
-  api_list.extend(mock_db.get_api_list(
-    query=ApiQuery(api_type='USER', enabled=enabled),
-    reverse=False),
-  )
-
+  # 稳定排序仅按类型优先级重排，段内保持 DB 返回的 created_at/id 正序
+  type_order = {t: i for i, t in enumerate(SERVER.MOCK_API_TYPE_PRIORITY)}
+  api_list.sort(key=lambda data: type_order.get(data['type'], len(type_order)))
   return api_list
 
 
@@ -245,27 +248,24 @@ def open_operation_manual_html(root_dir: str = '.') -> bool:
 
 
 @error_catch(error_msg='批量设置菜单元素配置失败')
-def set_menu_config(menu: Optional[QMenu], config_list: List[Dict[str, Any]]) -> None:
-  def menu_action_callback(action: QAction) -> None:
-    action_name = action.text()
-    for conf in config_list:
-      callback = conf.get('callback')
-      name = conf.get('name', '')
-      if name == action_name:
-        if callable(callback):
-          callback()
-        return
-
+def set_menu_config(menu: Optional[QMenu], config_list: List[MenuActionConfig]) -> None:
   for config in config_list:
-    menu_name = config.get('name', '')
-    menu.addAction(menu_name)
+    item = config.get('item')
+    callback = config.get('callback')
+    if not item:
+      continue
 
-  menu.triggered[QAction].connect(menu_action_callback)
+    action = menu.addAction(item.label)
+    # key 挂 data 供禁用匹配等事后查找，label 仅为展示文案不参与逻辑匹配
+    action.setData(item.key)
+    # triggered 带 checked 参数，循环闭包以默认参数固定当前 callback
+    if callable(callback):
+      action.triggered.connect(lambda _checked=False, cb=callback: cb())
 
 
 # 批量设置菜单元素禁用状态
 @error_catch(error_msg='批量设置菜单元素禁用状态失败')
-def set_menu_item_disabled(menu: Optional[QMenu], disable_list: List[Dict[str, Any]]) -> None:
+def set_menu_item_disabled(menu: Optional[QMenu], disable_list: List[MenuDisableConfig]) -> None:
   if not menu or not len(disable_list):
     return
 
@@ -273,23 +273,24 @@ def set_menu_item_disabled(menu: Optional[QMenu], disable_list: List[Dict[str, A
   disable_dict: Dict[str, bool] = {}
   action_set = set()
   for config in disable_list:
-    action_name = config.get('action_name', '')
+    item = config.get('action')
     disabled = config.get('disabled', False)
-    if action_name:
-      action_set.add(action_name)
-      disable_dict[action_name] = disabled
+    if item:
+      action_set.add(item.key)
+      disable_dict[item.key] = disabled
 
   actions = menu.actions()
   for action in actions:
     if not len(action_set):
       return
 
-    action_name = action.text()
+    # 分隔符等未挂 key 的 action data() 为 None，天然不匹配
+    action_key = action.data()
     # 设置匹配到的菜单的禁用状态
-    if action_name in action_set:
-      disabled = disable_dict.get(action_name, False)
+    if action_key in action_set:
+      disabled = disable_dict.get(action_key, False)
       action.setEnabled(not disabled)
-      action_set.remove(action_name)
+      action_set.remove(action_key)
 
 
 @error_catch(error_msg='检查 APP_SERVER 是否运行失败！', error_return=False)
@@ -303,7 +304,7 @@ def is_app_server_running(app_sever_running_data: Optional[AppServerRunningData]
     return False
 
   if is_local_server_running(port=port, retry=0, retry_condition='NOT_RUNNING', caller='APP_SERVER_CHECK'):
-    print(f"检测到 APP_SERVER 运行中！port={port}")
+    APP_LOGGER.info(f"检测到 APP_SERVER 运行中！port={port}")
     return True
   else:
     APP_LOGGER.error(f"检测到 APP_SERVER 未运行！port={port}")

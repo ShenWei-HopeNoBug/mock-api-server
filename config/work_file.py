@@ -1,15 +1,22 @@
 # -*- coding: utf-8 -*-
 from config.default import (
-  DEFAULT_DOWNLOAD_CONNECT_TIMEOUT,
   DEFAULT_AUTO_ADJUST_DOWNLOAD_TIMEOUT,
+  DEFAULT_DOWNLOAD_CONNECT_TIMEOUT,
+  DEFAULT_THROTTLE_STRATEGY,
 )
 
 # -------------------------------------------------------------
 # APP系统文件工作目录
 SYSTEM_DIR = r'./system'
 
+# 桌宠模型目录：app 级全局目录（与 system 同级），用户自放 Live2D 模型，beta 功能
+PETS_DIR = r'./pets'
+
 # 历史记录问价路径
 HISTORY_CONFIG_PATH = f'{SYSTEM_DIR}/history.json'
+
+# 桌宠模型配置路径
+PET_MODEL_CONFIG_PATH = f'{SYSTEM_DIR}/pet_model.json'
 
 # -------------------------------------------------------------
 # APP默认工作目录
@@ -40,9 +47,6 @@ DOWNLOAD_DIR = r'/download'
 
 # 导出目录
 OUTPUT_DIR = r'/output'
-
-# 备份目录
-BACKUP_DIR = r'/backup'
 
 # -------------------------------------------------------------
 # 系统文件字典
@@ -76,10 +80,6 @@ WORK_DIR_DICT = {
   # 导出目录
   "OUTPUT_DIR": {
     "path": OUTPUT_DIR
-  },
-  # 备份目录
-  "BACKUP_DIR": {
-    "path": BACKUP_DIR
   }
 }
 
@@ -94,7 +94,11 @@ WORK_FILE_DICT = {
     "path": MITMPROXY_CONFIG_PATH,
     "default": {
       "include_path": ["www.baidu.com"],
-      "static_include_path": []
+      "static_include_path": [],
+      "incremental_save": False,
+      "flush_batch_size": 20,
+      "managed_browser": False,
+      "managed_browser_kind": "auto"
     }
   },
   # ---------------------------------------------------
@@ -122,6 +126,7 @@ WORK_FILE_DICT = {
     "default": {
       "include_files": [".png", ".jpg", ".jpeg", ".gif", ".webp"],
       "static_match_route": [],
+      "throttle_strategy": DEFAULT_THROTTLE_STRATEGY,
     }
   }
 }

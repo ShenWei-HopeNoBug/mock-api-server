@@ -1,25 +1,14 @@
 # -*- coding: utf-8 -*-
 import json
-import os
-import re
-import time
+import logging
 import threading
+import time
 from collections import OrderedDict
-from typing import Any, Callable, Dict, Generic, List, Optional, TypeVar, Union
+from multiprocessing.queues import Queue
+from typing import Any, Callable, Dict, Generic, List, Optional, TypeVar
 
-from flask import Request, send_from_directory, jsonify
+from flask import Flask, Request, jsonify, request
 
-from config.route import STATIC_DELAY_ROUTE
-from lib.db import MockDBCache
-from lib.download_lib import get_static_match_regexp
-from lib.utils_lib import (
-  create_md5,
-  get_request_content_type,
-  is_file_request,
-  remove_byte_empty_content,
-  remove_url_query,
-)
-from app_types.app_gui_types import RequestContentType
 from app_types.global_types import JsonValue
 from app_types.mock_server_types import (
   ApiMatchMeta,
@@ -41,6 +30,18 @@ from app_types.mock_server_types import (
   Route,
   VariantMeta,
   VariantState,
+)
+from app_types.request_types import RequestContentType
+from app_types.static_file_types import AssetsReplaceFunc
+from config.route import SYSTEM_ROUTE
+from lib.db import MockDBCache
+from lib.decorate import create_thread
+from lib.logger_lib import MOCK_LOGGER, configure_logging
+from lib.utils_lib import (
+  create_md5,
+  get_request_content_type,
+  remove_byte_empty_content,
+  remove_url_query,
 )
 
 T = TypeVar('T')
@@ -88,92 +89,6 @@ class ThreadSafeLRUCache(Generic[T]):
       if len(self._cache) > self._limit:
         self._cache.popitem(last=False)
       return True
-
-
-# 静态资源 URL 替换函数类型
-AssetsReplaceFunc = Callable[[str], str]
-
-
-def create_assets_replace_func(
-    include_files: List[str],
-    static_host: str,
-    static_url_path: str,
-    static_load_speed: int,
-) -> Optional[AssetsReplaceFunc]:
-  """
-  根据 include_files 等配置构造静态资源 URL 替换函数。
-
-  返回的函数接收原始 response 文本，返回替换后的文本；
-  若 include_files 为空，返回 None，表示无需替换。
-  """
-  if not include_files:
-    return None
-
-  assets_reg: re.Pattern = get_static_match_regexp(include_files)
-  assets_route: str = STATIC_DELAY_ROUTE if static_load_speed > 0 else static_url_path
-  assets_base_url: str = f'{static_host}{assets_route}'
-
-  def replace_assets(response_text: str) -> str:
-    def repl(match: re.Match) -> str:
-      assets_url: str = match[0]
-      file_name: str = assets_url.split('/')[-1]
-      return f'{assets_base_url}/{file_name}'
-
-    return assets_reg.sub(repl, response_text)
-
-  return replace_assets
-
-
-class StaticFileHandler:
-  """
-  静态资源请求处理器
-
-  负责根据 URL path 匹配本地静态资源文件，并支持按文件大小和加载速度计算延时。
-  """
-
-  def __init__(
-      self,
-      work_dir: str,
-      static_url_path: str,
-      static_load_speed: int,
-      static_folder: str,
-      cache: ThreadSafeLRUCache[bool],
-      max_delay: Union[int, float],
-  ) -> None:
-    self.work_dir: str = work_dir
-    self.static_url_path: str = static_url_path
-    self.static_load_speed: int = static_load_speed
-    self.static_folder: str = static_folder
-    self.cache: ThreadSafeLRUCache[bool] = cache
-    self.max_delay: Union[int, float] = max_delay
-
-  def match(self, path: str) -> FlaskRouteResult:
-    """匹配并返回本地静态资源文件"""
-    route_path: str = '/' + path
-    # 非文件请求，跳过
-    if not is_file_request(route_path):
-      return 'Not Found', 404
-
-    file_name: str = route_path.split('/')[-1]
-    file_path: str = os.path.abspath(f'{self.work_dir}{self.static_url_path}/{file_name}')
-
-    if not os.path.exists(file_path):
-      return 'Not Found', 404
-
-    search_key: str = create_md5(path)
-
-    # 静态资源响应延时
-    if self.static_load_speed > 0:
-      is_first: bool = self.cache.set_once(search_key, True)
-      if is_first:
-        file_size: float = os.path.getsize(file_path) / 1024
-        delay: float = file_size / self.static_load_speed
-        if delay > self.max_delay:
-          delay = self.max_delay
-        print(f'静态资源延时属性  文件大小：{file_size}KB  延时时间：{delay}s')
-        time.sleep(delay)
-
-    return send_from_directory(self.static_folder, file_name)
 
 
 class MockRequestParseError(Exception):
@@ -272,10 +187,10 @@ def parse_flask_request(
           content: bytes = remove_byte_empty_content(file.read())
           file_md5: str = f'file-{create_md5(content)}'
           multipart_dict['file'] = file_md5
-          print('params 存在 file 传参：', multipart_dict)
+          MOCK_LOGGER.info(f'params 存在 file 传参：{multipart_dict}')
         params = get_params_json_string(multipart_dict)
       except Exception as e:
-        print('Mock Server 解析 multipart/form-data 传参异常', e)
+        MOCK_LOGGER.warning(f'Mock Server 解析 multipart/form-data 传参异常：{e}')
         raise MockRequestParseError('multipart/form-data parse error')
     else:
       # 未识别的 content-type 按 NONE 处理，params 保持空对象
@@ -304,8 +219,12 @@ class MockRequestHandler:
       get_request_key: RequestKeyFunc,
       get_response_key: ResponseKeyFunc,
       replace_assets: Optional[AssetsReplaceFunc] = None,
+      group_api_map: Optional[MockApiMap] = None,
   ) -> None:
     self.mock_api_map: MockApiMap = mock_api_map
+    # 测试组匹配映射：当前启用组的启动快照（Optional[MockApiMap]）
+    # 「启动即冻结」：快照与启用态在进程生命周期内不可变，请求路径对组侧零 DB 访问
+    self.group_api_map: Optional[MockApiMap] = group_api_map
     self.work_dir: str = work_dir
     self.response_cache: 'ThreadSafeLRUCache[MockApiEntry]' = response_cache
     self.response_delay: int = response_delay
@@ -419,16 +338,17 @@ class MockRequestHandler:
     self.response_cache.set(cache_key, entry)
     return entry
 
-  def _get_api_match_meta(
+  def _match_map(
       self,
+      mock_api_map: MockApiMap,
       request_key: RequestKey,
       response_key: ResponseKey,
   ) -> Optional[ApiMatchMeta]:
-    """根据 request_key / response_key 命中 ApiMatchMeta，未命中时 fallback 默认"""
-    if request_key not in self.mock_api_map:
+    """在给定 map 内按既有规则命中 ApiMatchMeta：精确 → 同桶末位 fallback，request_key 缺失返回 None"""
+    if request_key not in mock_api_map:
       return None
 
-    inner: Dict[ResponseKey, ApiMatchMeta] = self.mock_api_map[request_key]
+    inner: Dict[ResponseKey, ApiMatchMeta] = mock_api_map[request_key]
 
     if response_key in inner:
       return inner[response_key]
@@ -445,6 +365,35 @@ class MockRequestHandler:
 
     return inner[default_key]
 
+  def _get_api_match_meta(
+      self,
+      request_key: RequestKey,
+      response_key: ResponseKey,
+  ) -> Optional[ApiMatchMeta]:
+    """根据 request_key / response_key 在 base map 命中 ApiMatchMeta，未命中时 fallback 默认"""
+    return self._match_map(self.mock_api_map, request_key, response_key)
+
+  def _resolve_meta(
+      self,
+      request_key: RequestKey,
+      response_key: ResponseKey,
+  ) -> Optional[ApiMatchMeta]:
+    """
+    双层匹配解析：启用测试组在同 (request_key, response_key) 处遮蔽 base
+
+    - 组内精确命中 → 组 meta（遮蔽生效）
+    - 组内 response_key miss 且 base 无同 request_key → 组内末位 fallback（组独有接口，同 base 宽松规则）
+    - 组内 response_key miss 且 base 有同 request_key → 落回 base 正常解析（精确遮蔽原则）
+    - 其余情况（含无启用组快照）→ base 既有 精确 → 末位 fallback 不变
+    """
+    group_inner_map: Optional[MockApiMap] = self.group_api_map
+    if group_inner_map is not None and request_key in group_inner_map:
+      if response_key in group_inner_map[request_key]:
+        return group_inner_map[request_key][response_key]
+      if request_key not in self.mock_api_map:
+        return self._match_map(group_inner_map, request_key, response_key)
+    return self._match_map(self.mock_api_map, request_key, response_key)
+
   def handle(
       self,
       method: HttpMethod,
@@ -456,10 +405,10 @@ class MockRequestHandler:
     """匹配 mock 数据并返回响应"""
     request_key: RequestKey = self.get_request_key(route, method, request_content_type)
     response_key: ResponseKey = self.get_response_key(method, request_content_type, params)
-    meta: Optional[ApiMatchMeta] = self._get_api_match_meta(request_key, response_key)
+    meta: Optional[ApiMatchMeta] = self._resolve_meta(request_key, response_key)
 
     if meta is None:
-      print(f'mock 数据命中失败：\n - {method} {route} {params}')
+      MOCK_LOGGER.info(f'mock 数据命中失败：\n - {method} {route} {params}')
       return jsonify({'error': 'No valid mock data'}), 404
 
     entry: MockApiEntry
@@ -481,18 +430,22 @@ class MockRequestHandler:
     # 接口响应延时（单条 timeout 优先于全局 response_delay）
     per_entry_delay: int = meta['timeout']
     if per_entry_delay > 0:
-      print(f'接口响应延时（单条）：{per_entry_delay}ms, route：{route}')
+      MOCK_LOGGER.info(f'接口响应延时（单条）：{per_entry_delay}ms, route：{route}')
       time.sleep(per_entry_delay / 1000)
     elif self.response_delay > 0:
-      print(f'接口响应延时（全局）：{self.response_delay}ms, route：{route}')
+      MOCK_LOGGER.info(f'接口响应延时（全局）：{self.response_delay}ms, route：{route}')
       time.sleep(self.response_delay / 1000)
 
     return jsonify(entry['response'])
 
 
 # mock 服务进程启动（子进程入口，避免在 qt_win/app.py 中定义以减少子进程模块导入开销）
-def server_process_start(server_config: Dict[str, Any]) -> None:
-  print('server_config', server_config)
+def server_process_start(server_config: Dict[str, Any], log_queue: Optional[Queue] = None) -> None:
+  try:
+    configure_logging('child', log_queue)
+  except Exception:
+    pass  # 日志通道初始化失败不拖死服务进程
+  MOCK_LOGGER.info(f'server_config: {server_config}')
   port = server_config.get('port', 5000)
   work_dir = server_config.get('work_dir', '.')
   response_delay = server_config.get('response_delay', 0)
@@ -508,3 +461,30 @@ def server_process_start(server_config: Dict[str, Any]) -> None:
   )
   # 启动本地 mock 服务
   server.start_server()
+
+
+# 注册系统路由：/ping 健康检查 + /system/shutdown 关闭服务（仅接受本机回环 POST）
+def register_system_routes(
+    app: Flask,
+    server_name: str,
+    on_shutdown: Callable[[], None],
+    logger: logging.Logger,
+) -> None:
+  @app.route('/ping', methods=['GET'])
+  def ping() -> FlaskRouteResult:
+    return jsonify({'data': 'pong!'})
+
+  @app.route(f"{SYSTEM_ROUTE}/shutdown", methods=['POST'])
+  def server_shutdown() -> FlaskRouteResult:
+    # 关闭指令仅允许本机回环发起，拒绝局域网请求
+    if request.remote_addr != '127.0.0.1':
+      return jsonify({'error': 'forbidden'}), 403
+
+    @create_thread(daemon=True)
+    def delayed_shutdown() -> None:
+      logger.info(f'{server_name} 服务收到 shutdown 指令！正在关闭服务...')
+      time.sleep(0.5)
+      on_shutdown()
+
+    delayed_shutdown()
+    return jsonify({'data': 'shutting down'})

@@ -15,6 +15,8 @@ API_INSERT_DEFAULTS = {
   'timeout': 0,
   'request_content_type': 'NONE',
   'operator': '',
+  'group_id': '',
+  'capture_session_id': '',
 }
 
 # ---------------------------------------------------
@@ -44,4 +46,5 @@ API_RESPONSE_VARIANT_INSERT_DEFAULTS = {
   'enabled': True,
   'timeout': 0,
   'operator': '',
+  'type': 'USER',
 }
