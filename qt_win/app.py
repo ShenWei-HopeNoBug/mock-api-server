@@ -356,6 +356,18 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     # tooltip 手动 <br> 换行：富文本 tooltip 配合 app 级 QToolTip 样式，长路径不再单行撑出屏
     edit.setToolTip('<br>'.join(textwrap.wrap(html.escape(self.work_dir), 56)))
 
+  # 「更换工作目录」锁定聚合：任一服务/任务占用 work_dir 即禁用，并集口径防并存时误解锁
+  def _refresh_work_dir_menu_state(self) -> None:
+    locked = (
+      self.server_status != 'READY'
+      or self.mitmproxy_server_status != 'READY'
+      or self.mcp_server_status != 'READY'
+      or self.download_status != 'READY'
+    )
+    set_menu_item_disabled(self.file_menu, [
+      {"action_name": FILE.CHANGE_WORK_DIR, "disabled": locked},
+    ])
+
   # 展示提示弹窗
   def show_message_dialog(self, dialog_type: str = 'critical', title: str = '', message: str = '') -> None:
     if not message:
@@ -411,9 +423,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.serverPortSpinBox.setDisabled(disabled)
     self.responseDelaySpinBox.setDisabled(disabled)
     self.staticLoadSpeedSpinBox.setDisabled(disabled)
-    set_menu_item_disabled(self.file_menu, [
-      {"action_name": FILE.CHANGE_WORK_DIR, "disabled": disabled},
-    ])
+    self._refresh_work_dir_menu_state()
     set_menu_item_disabled(self.edit_menu, [
       {"action_name": EDIT.SERVER_EDIT, "disabled": disabled},
     ])
@@ -448,9 +458,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.staticDownloadButton.setDisabled(download_btn_disabled)
     self.compressCheckBox.setDisabled(disabled)
 
-    set_menu_item_disabled(self.file_menu, [
-      {"action_name": FILE.CHANGE_WORK_DIR, "disabled": disabled},
-    ])
+    self._refresh_work_dir_menu_state()
     set_menu_item_disabled(self.edit_menu, [
       {"action_name": EDIT.SERVER_EDIT, "disabled": disabled},
       {"action_name": EDIT.DOWNLOAD_EDIT, "disabled": disabled},
@@ -487,9 +495,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
     self.catchServerPortSpinBox.setDisabled(disabled)
 
-    set_menu_item_disabled(self.file_menu, [
-      {"action_name": FILE.CHANGE_WORK_DIR, "disabled": disabled},
-    ])
+    self._refresh_work_dir_menu_state()
     set_menu_item_disabled(self.edit_menu, [
       {"action_name": EDIT.MITMPROXY_EDIT, "disabled": disabled},
       {"action_name": EDIT.MITMPROXY_DATA_EDIT, "disabled": disabled},
@@ -534,6 +540,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.mcpServerPortSpinBox.setDisabled(disabled)
     # MCP 服务启动时禁止启动抓包服务
     self.catchServerButton.setDisabled(disabled)
+    self._refresh_work_dir_menu_state()
 
   # 点击 MCP 服务按钮
   def mcp_server_button_click(self) -> None:
