@@ -56,6 +56,14 @@ MCP 服务的 agent 引导体系：入库文档集（`appServer/static/docs/mcp/
 | [mcp-mock-assets-plan](v0_1_6/mcp/mcp-mock-assets-plan.md) | `module/mcp_server.py` / `appServer/static/docs/mcp/` / `tests` | 静态资源造数 grounding：只读工具 `list_mock_assets`（work_dir/static 清单 + 127.0.0.1/LAN 双口径 URL）+ instructions/docstring/docs 引导，治 agent 编造不可达图/视频外链，单 commit | 已实施 |
 | [mcp-workdir-lock-plan](v0_1_6/mcp/mcp-workdir-lock-plan.md) | `qt_win/app.py` | MCP 运行期锁「更换工作目录」+ 四槽禁用态并集聚合（修多源并存使能泄漏），单 commit | 已实施 |
 
+### main-win/
+
+主面板服务按钮跨服务禁用矩阵：mock/抓包/MCP 三服务启停按钮的互斥与使能聚合。
+
+| 文档 | 范围 | 说明 | 状态 |
+|---|---|---|---|
+| [main-win-service-button-lock-plan](v0_1_6/main-win/main-win-service-button-lock-plan.md) | `qt_win/app.py` | 三服务按钮使能聚合到 `_service_enabled` 单源矩阵（修 mock+MCP 并存时 catchServerButton 使能泄漏），单 commit | 已实施 |
+
 ## v0_1_5/
 
 当前版本工作目录，按功能域分设子目录。

@@ -368,6 +368,12 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       {"action_name": FILE.CHANGE_WORK_DIR, "disabled": locked},
     ])
 
+  # 主面板三服务按钮可用性聚合：走 _service_enabled 跨服务互斥单源矩阵
+  def _refresh_service_button_states(self) -> None:
+    self.serverButton.setEnabled(self._service_enabled('mock'))
+    self.catchServerButton.setEnabled(self._service_enabled('catch'))
+    self.mcpServerButton.setEnabled(self._service_enabled('mcp'))
+
   # 展示提示弹窗
   def show_message_dialog(self, dialog_type: str = 'critical', title: str = '', message: str = '') -> None:
     if not message:
@@ -396,30 +402,23 @@ class MainWindow(QMainWindow, Ui_MainWindow):
   def server_status_change(self, text: str) -> None:
     button_text: str = ''
     disabled: bool = False
-    server_btn_disabled: bool = False
 
     if text == 'RUNNING':
       button_text = '停止服务'
       disabled = True
-      server_btn_disabled = False
     elif text == 'START_WAIT':
       button_text = '正在启动...'
       disabled = True
-      server_btn_disabled = True
     elif text == 'STOP_WAIT':
       button_text = '正在停止...'
       disabled = True
-      server_btn_disabled = True
     elif text == 'READY':
       button_text = '启动服务'
       disabled = False
-      server_btn_disabled = False
 
     self.server_status = text
 
     self.serverButton.setText(button_text)
-    self.serverButton.setDisabled(server_btn_disabled)
-
     self.serverPortSpinBox.setDisabled(disabled)
     self.responseDelaySpinBox.setDisabled(disabled)
     self.staticLoadSpeedSpinBox.setDisabled(disabled)
@@ -427,8 +426,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     set_menu_item_disabled(self.edit_menu, [
       {"action_name": EDIT.SERVER_EDIT, "disabled": disabled},
     ])
-    # mock 服务启动时禁止启动抓包服务
-    self.catchServerButton.setDisabled(disabled)
+    self._refresh_service_button_states()
 
   # 下载状态变化
   def downloading_change(self, text: str) -> None:
@@ -469,30 +467,23 @@ class MainWindow(QMainWindow, Ui_MainWindow):
   def mitmproxy_server_status_change(self, text: str) -> None:
     button_text: str = ''
     disabled: bool = False
-    mitmproxy_btn_disabled: bool = False
 
     if text == 'RUNNING':
       button_text = '停止抓包服务'
       disabled = True
-      mitmproxy_btn_disabled = False
     elif text == 'START_WAIT':
       button_text = '正在启动...'
       disabled = True
-      mitmproxy_btn_disabled = True
     elif text == 'STOP_WAIT':
       button_text = '正在停止...'
       disabled = True
-      mitmproxy_btn_disabled = True
     elif text == 'READY':
       button_text = '启动抓包服务'
       disabled = False
-      mitmproxy_btn_disabled = False
 
     self.mitmproxy_server_status = text
 
     self.catchServerButton.setText(button_text)
-    self.catchServerButton.setDisabled(mitmproxy_btn_disabled)
-
     self.catchServerPortSpinBox.setDisabled(disabled)
 
     self._refresh_work_dir_menu_state()
@@ -500,10 +491,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       {"action_name": EDIT.MITMPROXY_EDIT, "disabled": disabled},
       {"action_name": EDIT.MITMPROXY_DATA_EDIT, "disabled": disabled},
     ])
-    # 抓包服务启动时禁止启动 mock 服务
-    self.serverButton.setDisabled(disabled)
-    # 抓包服务启动时禁止启动 MCP 服务
-    self.mcpServerButton.setDisabled(disabled)
+    self._refresh_service_button_states()
 
   # 点击 mock 服务按钮
   def server_button_click(self) -> None:
@@ -536,11 +524,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
     self.mcp_server_status = text
     self.mcpServerButton.setText(button_text)
-    self.mcpServerButton.setDisabled(text in ('START_WAIT', 'STOP_WAIT'))
     self.mcpServerPortSpinBox.setDisabled(disabled)
-    # MCP 服务启动时禁止启动抓包服务
-    self.catchServerButton.setDisabled(disabled)
     self._refresh_work_dir_menu_state()
+    self._refresh_service_button_states()
 
   # 点击 MCP 服务按钮
   def mcp_server_button_click(self) -> None:
@@ -1232,11 +1218,11 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       action = actions[name]
       action.setText(text)
       action.setIcon(make_pet_menu_icon('dot', color))
-      action.setEnabled(self._pet_service_enabled(name))
+      action.setEnabled(self._service_enabled(name))
 
-  # 服务项可用性：复刻主面板跨服务禁用矩阵（与 *_status_change 双写点，依赖变更需同步）
-  # 抓包需 mock/MCP 全停；mock、MCP 各需抓包停；自身过渡态一律禁用
-  def _pet_service_enabled(self, name: str) -> bool:
+  # 跨服务禁用矩阵单源：抓包需 mock/MCP 全停；mock、MCP 各需抓包停；自身过渡态一律禁用
+  # 主面板按钮（_refresh_service_button_states）与桌宠菜单项共用
+  def _service_enabled(self, name: str) -> bool:
     if name == 'mock':
       status = self.server_status
     elif name == 'catch':
