@@ -5,6 +5,18 @@
 > 约定：每篇为唯一权威方案，偏离修正以增量章节追加、不改正文；
 > 跨方案的后续变更单开增量文档（`*-changes.md`）。
 >
+## v0_1_7/
+
+新版本迭代目录，按功能域分设子目录。
+
+### capture/
+
+抓包触发订阅管线：录制/触发归位为 flow 事件源的两个正交消费者开关（record 本质是特殊消费者），内置规则 + 纯内存事件 + mp.Queue 跨进程投递，为后续推送 sinks 前置基建。
+
+| 文档 | 范围 | 说明 | 状态 |
+|---|---|---|---|
+| [capture-watch-trigger-plan](v0_1_7/capture/capture-watch-trigger-plan.md) | `lib/capture_rule_lib.py`（新增）/ `module/{capture_consumers,request_catch,asyncio_mitmproxy_server}.py` / `qt_win/{app,mitmproxy_config_dialog}.py` / `qt_ui` 两处重生成 / `app_types` / `config/work_file.py` / `tests` | `capture_record`/`capture_watch` 双开关 + `RuleMatchConsumer`（内置规则/cooldown）+ 事件 queue → 主进程 sink（log+徽章）；规则外置/事件表/推送 sinks 后置 | 待实施 |
+
 ## v0_1_6/
 
 新版本迭代目录，按功能域分设子目录。
