@@ -331,6 +331,10 @@ class TestInstructions:
     assert 'get_mock_guide' in instructions
     assert 'list_mock_assets' in instructions
     assert '127.0.0.1:5123/api/' in instructions
+    # 透传语义与空库 grounding 指引（空库防逆向 exe 场景）
+    assert '透传' in instructions
+    assert '空库' in instructions
+    assert '信封' in instructions
 
   def test_instructions_constant(self):
     assert '只读' in MCP_SERVER_INSTRUCTIONS

@@ -97,6 +97,10 @@ base 数据：
 
 ## 6. 命中后返回什么
 
+- **透传语义**：命中后 `response` 字段原文即 HTTP 响应体（JSON）。mock 层
+  **不追加任何信封**——不存在默认的 `{status_code, data, status_msg}` 包装；
+  唯一例外是 request_key 未命中时的 `404 {"error":"No valid mock data"}`。
+  信封形状属于目标应用的 API 契约，由你在 `response` 里自行书写
 - 有 enabled 变体且请求带 `Mock-Server-Device-Id` → 走变体序列（见 VARIANTS.md）
 - 否则 → 返回记录的 `response` 主响应
 - 延时：记录 `timeout > 0` 优先于全局 response_delay

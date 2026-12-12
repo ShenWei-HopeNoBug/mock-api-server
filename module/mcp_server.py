@@ -60,6 +60,8 @@ MCP_SERVER_INSTRUCTIONS = '''\
 - 同 (path,method,content-type) 桶内 params 未精确命中时 fallback 到末位记录；
   遮蔽优先级 TEST_GROUP > USER > MCP > MITMPROXY。
 - 响应变体仅在请求带 Mock-Server-Device-Id 头时按绑定序依次命中。
+- response 原样透传为 HTTP 响应体，mock 层不包装信封（status_code/data 等属
+  目标应用契约）；空库是正常状态，响应契约按 get_mock_guide('CRUD_GUIDE') §10 确定。
 - 测试组（TEST_GROUP）：启用组数据在同 key 处遮蔽 base；组管理与工作流见 get_mock_guide('TEST_GROUPS')。
 - 响应需图片/视频等静态资源时先调 list_mock_assets 取本地可用资源 URL
   （默认 127.0.0.1，use_lan_ip 可切局域网地址），勿编造不可达外链。
@@ -543,7 +545,7 @@ class McpServer:
     def create_mock_api(
         url: Annotated[str, "请求 URL，如 'https://api.example.com/users'"],
         method: Annotated[str, "HTTP 方法，仅支持 'GET' 或 'POST'"],
-        response: Annotated[JsonValue, "响应体，JSON 字符串或对象，如 '{\"code\":0,\"data\":[]}'"] = '{}',
+        response: Annotated[JsonValue, "响应体，JSON 字符串或对象（原样透传为 HTTP 响应体，无信封包装），如 '{\"code\":0,\"data\":[]}'"] = '{}',
         params: Annotated[JsonValue, "请求参数，JSON 字符串或对象，如 '{\"page\":\"1\"}'，GET 请求可传 '{}'"] = '{}',
         enabled: Annotated[bool, "是否启用，True 启用 False 禁用"] = True,
         timeout: Annotated[int, "超时时间（毫秒），0 表示不限制"] = 0,
@@ -561,7 +563,8 @@ class McpServer:
 
       机制要点：url 仅 path 参与匹配（域名剥离）；params 是命中匹配键而非示例，
            需与客户端实际参数精确一致（GET 为 query dict，query/form 值为字符串）；
-           enabled=False 的记录不参与命中；写入仅入库，
+           response 原文即线上响应体，mock 层不加信封（status_code/data 类信封
+           属目标应用契约，需自行书写）；enabled=False 的记录不参与命中；写入仅入库，
            需用户在界面重启 mock 服务后才生效（get_mock_guide 有完整机制文档）。
 
       组合：创建成功后返回 api_id，可调用 get_api_detail(api_id) 查看详情，
@@ -718,7 +721,8 @@ class McpServer:
       机制要点：变体仅在客户端请求带 Mock-Server-Device-Id 头时参与命中，
            按绑定顺序依次返回并停在最后一个（不循环）；timeout 为
            「距上次命中超过该值则序列重置回第一个」的 idle 重置窗，
-           不是响应延时；写入后需重启 mock 服务生效。
+           不是响应延时；变体 response 同样原样透传为响应体，无信封包装；
+           写入后需重启 mock 服务生效。
 
       Args:
         api_id: 所属 API 记录的 ID（必填）

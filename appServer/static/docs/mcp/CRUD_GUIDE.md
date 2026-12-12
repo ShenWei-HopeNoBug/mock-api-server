@@ -98,3 +98,41 @@ create_mock_api(url='https://api.x.com/users', method='GET',
 注意：视频扩展名默认**不在**重写名单，必须直写 `url`；仅 static 顶层文件可被
 服务（子目录文件不出现在清单）；清单按 mtime 倒序分页返回，条目多时用
 `name_like` 检索或按 `has_more` 翻页；清单为空时按 `static_dir` 提示用户放文件。
+
+## 10. 空库起步：response 结构从哪来
+
+`response` 原样透传为 HTTP 响应体（见
+[MATCH_MECHANISM.md](MATCH_MECHANISM.md) §6）——写进什么返回什么，mock 层
+不加信封。所以「response 怎么写」拆成两半：
+
+- **记录形态**（哪些字段、什么类型）→ 本篇 §2 参数表与下方样例已覆盖
+- **响应契约**（信封形状、字段命名、错误码约定）→ 属于被 mock 的目标应用，
+  mock 层不定义；按以下顺序 grounding：
+
+1. `list_mock_apis(url_like='<path 关键词>')` 查同 path / 相似接口 →
+   `get_api_detail` 看既有 `response`。`type='MITMPROXY'` 的抓包记录是真实
+   线上响应，是契约的最可信参考；USER/MCP 手造记录次之
+2. 列表为空 = 空库常态，不是异常——直接按下方样例的记录形态造数
+3. 契约未知时：向用户索要一份目标接口的真实响应样例；拿不到则按客户端
+   代码或通用约定构造，并在交付时**向用户声明假设**——不要编造后默认正确
+4. 不要到应用安装目录 / 打包 exe 里找响应结构：mock 行为与契约以本套文档
+   为准，exe 目录里没有你需要的答案
+
+### 端到端对照样例
+
+```python
+create_mock_api(
+    url='https://api.example.com/user/info', method='GET',
+    params='{"uid":"1001"}',
+    response='{"status_code":0,"data":{"name":"Alice"},"status_msg":"ok"}',
+)
+```
+
+```bash
+curl "http://127.0.0.1:<mock_port>/api/user/info?uid=1001"
+# 线上 body（mock 服务重启后实际返回）：
+# {"status_code":0,"data":{"name":"Alice"},"status_msg":"ok"}
+```
+
+对照要点：线上 body = 你写的 `response` 原文。示例里的信封是**演示目标
+应用契约的写法**，不是 mock 层加的——不写就没有。
