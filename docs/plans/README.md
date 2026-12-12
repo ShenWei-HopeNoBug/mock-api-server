@@ -16,9 +16,9 @@
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
 | [capture-consumer-seam-plan](v0_1_6/capture/capture-consumer-seam-plan.md) | `module/request_catch.py` / `module/capture_consumers.py` / `tests/module/` | 消费者缝抽离（纯重构零行为变化，保留 done() 统一写库）+ 消费者单测，单 commit | 已实施 |
-| [capture-micro-batch-plan](v0_1_6/capture/capture-micro-batch-plan.md) | `schema/v7.sql` / `lib/db/*` / `module/capture_consumers.py` / `module/request_catch.py` / `qt_win/app.py` / `app_types` / `tests` | 攒批边抓边存（key_index 会话级去重 + pending 2000 上限 + 同步 flush）+ `capture_session_id` 溯源列，治 done() 崩溃全丢 | 待实施 |
+| [capture-micro-batch-plan](v0_1_6/capture/capture-micro-batch-plan.md) | `schema/v7.sql` / `lib/db/*` / `module/capture_consumers.py` / `module/request_catch.py` / `qt_win/app.py` / `app_types` / `tests` | 攒批边抓边存（key_index 会话级去重 + pending 2000 上限 + 同步 flush）+ `capture_session_id` 溯源列，治 done() 崩溃全丢 | 已实施 |
 | [capture-managed-browser-plan](v0_1_6/capture/capture-managed-browser-plan.md) | `lib/managed_browser_lib.py`（新增）/ `qt_win/app.py` / `qt_win/mitmproxy_config_dialog.py` / `qt_ui` 两处重生成 / `app_types` / `config/work_file.py` / `tests/lib/` | 托管浏览器发射器：Chrome→Edge 探测 + SPKI pin 免证书 + Job Object 父死陪葬 + 可拆卸重开 + profile 重置；`managed_browser` 开关默认关，数据面零侵入 | 已实施 |
-| [capture-managed-browser-kind-changes](v0_1_6/capture/capture-managed-browser-kind-changes.md) | `lib/managed_browser_lib.py` / `qt_win/{app,mitmproxy_config_dialog}.py` / `qt_ui/mitmproxy_config_win` / `app_types` / `config/work_file.py` / `tests/lib/` | 探测档位：`managed_browser_kind`（auto/chrome/edge 严格语义）+ 配置弹窗下拉 + 状态文案显示实际浏览器名，单 commit | 待实施 |
+| [capture-managed-browser-kind-changes](v0_1_6/capture/capture-managed-browser-kind-changes.md) | `lib/managed_browser_lib.py` / `qt_win/{app,mitmproxy_config_dialog}.py` / `qt_ui/mitmproxy_config_win` / `app_types` / `config/work_file.py` / `tests/lib/` | 探测档位：`managed_browser_kind`（auto/chrome/edge 严格语义）+ 配置弹窗下拉 + 状态文案显示实际浏览器名，单 commit | 已实施 |
 
 ### test-group/
 
@@ -26,8 +26,8 @@
 
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
-| [test-group-plan](v0_1_6/test-group/test-group-plan.md) | `schema/v6.sql` / `lib/db/*` / `module/mock_server.py` / `lib/server_lib.py` / `qt_win` / `app_types` | 组 CRUD + 原子启用 + 拷入组 + 双层遮蔽匹配 + 过滤修正，三步确认制 | 待实施 |
-| [test-group-page-query-plan](v0_1_6/test-group/test-group-page-query-plan.md) | `lib/db/test_group.py` / `app_types` / `qt_win` / `QT_BRIDGE.md` / `tests` | `/test_group/page` 分页筛选 + `/test_group/enabled` 启用组摘要，纯增量桥方法 | 待实施 |
+| [test-group-plan](v0_1_6/test-group/test-group-plan.md) | `schema/v6.sql` / `lib/db/*` / `module/mock_server.py` / `lib/server_lib.py` / `qt_win` / `app_types` | 组 CRUD + 原子启用 + 拷入组 + 双层遮蔽匹配 + 过滤修正，三步确认制 | 已实施 |
+| [test-group-page-query-plan](v0_1_6/test-group/test-group-page-query-plan.md) | `lib/db/test_group.py` / `app_types` / `qt_win` / `QT_BRIDGE.md` / `tests` | `/test_group/page` 分页筛选 + `/test_group/enabled` 启用组摘要，纯增量桥方法 | 已实施 |
 | [test-group-detail-order-changes](v0_1_6/test-group/test-group-detail-order-changes.md) | `lib/db/mock_db.py` / `tests` | 组详情 items 改 `created_at/id` 倒序（匹配语义不变），单 commit | 已实施 |
 | [test-group-create-api-changes](v0_1_6/test-group/test-group-create-api-changes.md) | `app_types` / `qt_win` / `QT_BRIDGE.md` / `tests` | 新增 `/test_group/create_api` 手工创建组内 api 条目 + `/mock_data/create` 注入收紧，单 commit | 已实施 |
 
@@ -79,7 +79,7 @@ MCP 服务的 agent 引导体系：入库文档集（`appServer/static/docs/mcp/
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
 | [download-log-success-flag-plan](v0_1_5/bugfix/download-log-success-flag-plan.md) | `lib/download_lib.py` | 下载失败日志 `success:True` 修正 + 日志块收敛 + `.part` 原子写 + compress 拆 try，单 commit | 已实施 |
-| [schema-migration-transaction-plan](v0_1_5/bugfix/schema-migration-transaction-plan.md) | `lib/db/*` | 迁移包事务 + ALTER 幂等化（`_column_exists` 守卫），含 v≤2 老库预建表撞列修复，单 commit | 待实施 |
+| [schema-migration-transaction-plan](v0_1_5/bugfix/schema-migration-transaction-plan.md) | `lib/db/*` | 迁移包事务 + ALTER 幂等化（`_column_exists` 守卫），含 v≤2 老库预建表撞列修复，单 commit | 已实施 |
 | [mitmproxy-start-failure-running-plan](v0_1_5/bugfix/mitmproxy-start-failure-running-plan.md) | `qt_win/app.py` / `module/asyncio_mitmproxy_server.py` | ready/死亡双通道轮询 + 失败 terminate 清理 + 异常兜底防 START_WAIT 卡死，单 commit | 已实施 |
 | [process-daemon-true-plan](v0_1_5/bugfix/process-daemon-true-plan.md) | `qt_win/app.py` / `module/*` 三处 Process / `CODE_RULES.md` | 三处子进程补 `daemon=True` 落实规则 + daemon 禁孙进程约束写清，单 commit | 已实施 |
 | [port-dual-address-check-plan](v0_1_5/bugfix/port-dual-address-check-plan.md) | `lib/utils_lib.py` / `qt_win/app.py` 三处 / `module/app_server.py` | 端口探测精确匹配漏 127.0.0.1 占坑（回环静默劫持）→ `is_local_port_occupied` 通配+回环双地址族单扫描，app_server 顺手统一，单 commit | 已实施 |
@@ -90,7 +90,7 @@ MCP 服务的 agent 引导体系：入库文档集（`appServer/static/docs/mcp/
 
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
-| [dead-code-cleanup-plan](v0_1_5/cleanup/dead-code-cleanup-plan.md) | `lib/` 死代码 / `config/work_file.py` / 命名修正 | 三文件删除 + BACKUP_DIR 摘除 + 命名与散件，单 commit | 待实施 |
+| [dead-code-cleanup-plan](v0_1_5/cleanup/dead-code-cleanup-plan.md) | `lib/` 死代码 / `config/work_file.py` / 命名修正 | 三文件删除 + BACKUP_DIR 摘除 + 命名与散件，单 commit | 已实施 |
 
 ### dependency/
 
@@ -124,7 +124,7 @@ Qt 客户端升级：PyQt5（QtWebEngine 5.15.2 / Chromium 83）→ PySide6（Qt
 
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
-| [pyside6-migration-plan](v0_1_5/pyside6/pyside6-migration-plan.md) | Qt 客户端全量 | 依赖换绑 + 17 文件手改 + 8 个 win_ui.py 重生成，含回归矩阵与回滚策略 | 待实施 |
+| [pyside6-migration-plan](v0_1_5/pyside6/pyside6-migration-plan.md) | Qt 客户端全量 | 依赖换绑 + 17 文件手改 + 8 个 win_ui.py 重生成，含回归矩阵与回滚策略 | 已实施 |
 
 ### qt-bridge/
 
@@ -132,7 +132,7 @@ Qt Bridge 协议信封与分发层统一：信封 `status_code` 单层收敛（D
 
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
-| [qt-bridge-refactor-plan](v0_1_5/qt-bridge/qt-bridge-refactor-plan.md) | `lib/bridge_lib.py` / `lib/db/*` / `module/mcp_server` / `qt_win` 两弹窗 / 前端两文件 | 两阶段实施（信封收敛 → 分发层抽离），含风险与验收 | 待实施 |
+| [qt-bridge-refactor-plan](v0_1_5/qt-bridge/qt-bridge-refactor-plan.md) | `lib/bridge_lib.py` / `lib/db/*` / `module/mcp_server` / `qt_win` 两弹窗 / 前端两文件 | 两阶段实施（信封收敛 → 分发层抽离），含风险与验收 | 已实施 |
 | [bridge-dispatcher-worker-queue-plan](v0_1_5/qt-bridge/bridge-dispatcher-worker-queue-plan.md) | `lib/bridge_lib.py` / `qt_win` 两弹窗 / `QT_BRIDGE.md` | 无界 thread-per-message → 单 worker FIFO 队列（有界 512、shutdown 排空、回包守卫），refactor §5.5 TODO 收口，单 commit | 已实施 |
 
 ### refactor/
@@ -141,8 +141,8 @@ Qt Bridge 协议信封与分发层统一：信封 `status_code` 单层收敛（D
 
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
-| [static-asset-downloader-plan](v0_1_5/refactor/static-asset-downloader-plan.md) | `lib/download_lib.py` | 下载执行簇封装 `StaticAssetDownloader`（实例化类、session 注入留点），薄入口兼容 + 单 commit | 待实施 |
-| [mock-api-load-plan](v0_1_5/refactor/mock-api-load-plan.md) | `lib/app_lib.py` / `lib/db/*` / `app_types/db_types.py` / `config/enum/SERVER.py` / `module/mock_server.py` | 三次类型查询合一（`api_types` IN 白名单 + 稳定排序）+ `create_api_map` 变体 N+1 消除（批量轻量元数据 + 降级），单 commit | 待实施 |
+| [static-asset-downloader-plan](v0_1_5/refactor/static-asset-downloader-plan.md) | `lib/download_lib.py` | 下载执行簇封装 `StaticAssetDownloader`（实例化类、session 注入留点），薄入口兼容 + 单 commit | 已实施 |
+| [mock-api-load-plan](v0_1_5/refactor/mock-api-load-plan.md) | `lib/app_lib.py` / `lib/db/*` / `app_types/db_types.py` / `config/enum/SERVER.py` / `module/mock_server.py` | 三次类型查询合一（`api_types` IN 白名单 + 稳定排序）+ `create_api_map` 变体 N+1 消除（批量轻量元数据 + 降级），单 commit | 已实施 |
 
 ### security/
 
@@ -150,7 +150,7 @@ Qt Bridge 协议信封与分发层统一：信封 `status_code` 单层收敛（D
 
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
-| [security-hardening-plan](v0_1_5/security/security-hardening-plan.md) | `module/app_server` / `module/mock_server` / `lib/server_lib` / `qt_win/app.py` / `README.md` | 绑定收敛最小集 + shutdown 加固，单 commit | 待实施 |
+| [security-hardening-plan](v0_1_5/security/security-hardening-plan.md) | `module/app_server` / `module/mock_server` / `lib/server_lib` / `qt_win/app.py` / `README.md` | 绑定收敛最小集 + shutdown 加固，单 commit | 已实施 |
 
 ### desktop-pet/
 
