@@ -117,6 +117,17 @@ def detect_browser(kind: str = 'auto') -> Optional[Tuple[str, str]]: ...
 
 ## 9. 方案修正
 
+### 2026-12-13 追加：重置弹窗支持按 kind 勾选清理
+
+- **动机**：per-kind 目录落地后，「重置托管浏览器数据」仍是父目录 `rmtree` 全清——用户无法只清 Chrome 保留 Edge 登录态（或反之），粒度落后于目录模型。
+- **设计**：`reset_managed_browser` 改为「枚举→勾选→逐删」三步：
+  - `lib/managed_browser_lib.py` + `list_profile_kinds(work_dir)`：扫描 `browser-profile/` 下属于 `BROWSER_SPECS` kind 集的子目录，返回实际存在 profile 的 kind 子集（chrome→edge 保序；脏目录过滤）；
+  - `mitmproxy_config_dialog.py` 内嵌 `ManagedBrowserResetDialog`（~60 行模态 QDialog）：每个存在 profile 的 kind 一条 checkbox（默认全勾），未勾任何项时确定置灰，`selected_kinds()` 出参；样式 `DIALOG_BASE+CHECK_BOX+button_group` 现拼，消费方唯一不单开文件；
+  - handler：零 kind → 旧「无数据可重置」；确认后逐 kind `rmtree(get_profile_dir(work_dir, kind))`，失败并入占用报错（沿用现状不预检存活口径）；全选=等价旧全清；
+  - 注意：`DIALOG_BASE` 底色走 `#Dialog` objectName 选择器，纯代码弹窗须 `setObjectName('Dialog')`（同 .ui 根控件命名约定），漏设则底色不吃 `$WINDOW_BG`。
+- **边界**：勾选含 `chrome` 时顺带清 `browser-profile/` 根的非 kind 散件（per-kind 改造前的老 profile 遗留，仅 Chrome 有历史包袱），删除失败并入 failures 汇报。
+- **影响**：lib +15 行、dialog +~90 行、测试 +5 例；`.ui`/样式文件零改动；`msg_question` 两键范式不破例。
+
 ### 2026-12-13 托管浏览器状态徽章挪至卡片标题行（真机发现遮挡）
 
 - **问题**：`managedBrowserStatusLabel` 在 catchRow 与端口号/spin/重开按钮/停止按钮同行，窗口定宽 619px 行内预算挤；带浏览器名的文案（「托管浏览器：Edge 已关闭」~180px）使 label 被压至 sizeHint 以下截字，视觉上被相邻按钮遮挡。

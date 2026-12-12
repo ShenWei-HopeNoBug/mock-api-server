@@ -111,6 +111,30 @@ def test_get_profile_dir_per_kind(tmp_path):
   assert mbl.get_profile_dir(str(tmp_path), 'edge') == expected
 
 
+def test_list_profile_kinds_no_base(tmp_path):
+  assert mbl.list_profile_kinds(str(tmp_path)) == []
+
+
+def test_list_profile_kinds_single(tmp_path):
+  (tmp_path / 'browser-profile' / 'chrome').mkdir(parents=True)
+  assert mbl.list_profile_kinds(str(tmp_path)) == ['chrome']
+
+
+def test_list_profile_kinds_both_keep_spec_order(tmp_path):
+  # edge 先建也按 spec 序（chrome→edge）返回
+  (tmp_path / 'browser-profile' / 'edge').mkdir(parents=True)
+  (tmp_path / 'browser-profile' / 'chrome').mkdir(parents=True)
+  assert mbl.list_profile_kinds(str(tmp_path)) == ['chrome', 'edge']
+
+
+def test_list_profile_kinds_filters_dirty_dirs(tmp_path):
+  base = tmp_path / 'browser-profile'
+  (base / 'chrome').mkdir(parents=True)
+  (base / 'not-a-kind').mkdir()
+  (base / 'stray-file.txt').write_text('x')
+  assert mbl.list_profile_kinds(str(tmp_path)) == ['chrome']
+
+
 def test_managed_browser_enabled_missing_file(tmp_path):
   assert mbl.is_managed_browser_enabled(str(tmp_path)) is False
 

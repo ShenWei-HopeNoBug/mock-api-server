@@ -58,6 +58,11 @@ def get_profile_dir(work_dir: str, kind: str = '') -> str:
   return base
 
 
+# 枚举实际存在 profile 目录的浏览器 kind：按 spec 序逐个 isdir（保序 + 脏目录天然过滤）
+def list_profile_kinds(work_dir: str) -> List[str]:
+  return [kind for kind, _, _, _ in BROWSER_SPECS if os.path.isdir(get_profile_dir(work_dir, kind))]
+
+
 # 读取抓包配置中 managed_browser 开关（严格 bool 校验，缺失/非法回落 False）
 def is_managed_browser_enabled(work_dir: str) -> bool:
   config_path = os.path.abspath(r'{}{}'.format(work_dir, MITMPROXY_CONFIG_PATH))
