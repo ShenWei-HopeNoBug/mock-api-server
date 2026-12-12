@@ -3,7 +3,7 @@ import re
 
 from app_types.mitmproxy_types import CaptureRule
 from config.work_file import MITMPROXY_CONFIG_PATH
-from lib.capture_rule_lib import (
+from lib.capture import (
   BUILTIN_WATCH_RULES,
   is_capture_watch_enabled,
   match_capture_rule,

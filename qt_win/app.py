@@ -40,7 +40,7 @@ from lib.app_lib import (
   set_menu_config,
   set_menu_item_disabled,
 )
-from lib.capture_rule_lib import is_capture_watch_enabled
+from lib.capture import is_capture_watch_enabled
 from lib.db import MockDBCache
 from lib.decorate import create_thread, error_catch
 from lib.download_lib import download_server_static

@@ -113,7 +113,7 @@ class CaptureRule(TypedDict, total=False):
   """
   抓包触发规则（watch 订阅）
 
-  v1 为 lib/capture_rule_lib.BUILTIN_WATCH_RULES 内置常量；外置 JSON 为后续迭代。
+  v1 为 lib/capture/rules.py BUILTIN_WATCH_RULES 内置常量；外置 JSON 为后续迭代。
   """
   id: str  # 规则稳定身份（dedupe_key/cooldown 成分；改名不动）
   name: str  # 展示名

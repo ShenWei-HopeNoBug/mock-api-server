@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# watch 域规则与开关：内置规则集 + 匹配谓词 + capture_watch 配置读取（混装一文件，
+# is_capture_watch_enabled 语义上是开关读取非规则逻辑，体量未达独立 config 文件门槛）
 import os
 from typing import List, Union
 

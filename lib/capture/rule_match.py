@@ -14,7 +14,7 @@ from app_types.mitmproxy_types import (
 )
 from lib import mitmproxy_lib
 from lib.capture.constants import PAYLOAD_TRUNC_LIMIT
-from lib.capture_rule_lib import match_capture_rule
+from lib.capture.rules import match_capture_rule
 from lib.logger_lib import CATCH_LOGGER
 from lib.utils_lib import JsonFormat, create_md5
 
