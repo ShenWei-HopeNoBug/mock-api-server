@@ -117,4 +117,9 @@ def detect_browser(kind: str = 'auto') -> Optional[Tuple[str, str]]: ...
 
 ## 9. 方案修正
 
-（暂无）
+### 2026-12-13 profile 目录按浏览器 kind 隔离
+
+- **问题**（评审发现）：`{work_dir}/browser-profile/` 浏览器无关共享——kind 增量引入多浏览器选择后，Chrome/Edge 交错使用同一 `user-data-dir` 会冲突：Chromium 单例互斥元数据（`Local State`/SingletonLock 系列）互相覆盖、profile 版本标记分叉触发「由更新版本创建」告警、残留实例撞单例拒启动；两家 profile schema 双向写不是受支持路径。
+- **修正**：`get_profile_dir(work_dir, kind='')`——kind 非空返回 `browser-profile/{kind}/`（launch 专用）；缺省返回 `browser-profile/` 父目录。
+- **调用点口径**：`_launch_managed_browser` 传 `actual_kind`（per-kind 子目录）；`_start_catch_server` 的 `sweep_orphans` 与「重置托管浏览器数据」均用父目录——sweep 是子串匹配，父路径天然命中两 kind 残留；重置 `rmtree` 父目录一把清两家 + 顺带清存量旧 profile 文件（功能未发布，不做迁移代码）。
+- **附带收益**：sweep 按父目录匹配不误伤，且「重置」语义与用户预期一致（清空托管浏览器数据 = 全部）。

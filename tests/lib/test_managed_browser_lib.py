@@ -105,6 +105,12 @@ def test_get_profile_dir(tmp_path):
     os.path.join(str(tmp_path), 'browser-profile'))
 
 
+def test_get_profile_dir_per_kind(tmp_path):
+  # Chrome/Edge 的 user-data-dir 元数据互斥，launch 用 per-kind 子目录
+  expected = os.path.abspath(os.path.join(str(tmp_path), 'browser-profile', 'edge'))
+  assert mbl.get_profile_dir(str(tmp_path), 'edge') == expected
+
+
 def test_managed_browser_enabled_missing_file(tmp_path):
   assert mbl.is_managed_browser_enabled(str(tmp_path)) is False
 

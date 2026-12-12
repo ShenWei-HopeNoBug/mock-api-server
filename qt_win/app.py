@@ -757,7 +757,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       self.managed_browser_status_signal.emit('OFF')
       return
     exe_path, actual_kind = found
-    profile_dir = get_profile_dir(self.work_dir)
+    profile_dir = get_profile_dir(self.work_dir, actual_kind)
     # SPKI pin 免证书主路径；CA 缺失/解析失败回落整旗豁免（managed_browser_lib 内 warn）
     spki_pin = resolve_spki_pin()
     browser = ManagedBrowser(

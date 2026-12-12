@@ -49,8 +49,13 @@ _file_exists = os.path.isfile
 
 
 # 托管浏览器 profile 目录绝对路径
-def get_profile_dir(work_dir: str) -> str:
-  return os.path.abspath(os.path.join(work_dir, MANAGED_PROFILE_DIRNAME))
+# kind 非空 → browser-profile/{kind}/（launch 专用：Chrome/Edge 的 user-data-dir 元数据互斥不可共享）；
+# 缺省 → browser-profile/ 父目录（reset 一把清两家；sweep 子串匹配父路径天然命中两 kind 残留）
+def get_profile_dir(work_dir: str, kind: str = '') -> str:
+  base = os.path.abspath(os.path.join(work_dir, MANAGED_PROFILE_DIRNAME))
+  if kind:
+    return os.path.join(base, kind)
+  return base
 
 
 # 读取抓包配置中 managed_browser 开关（严格 bool 校验，缺失/非法回落 False）
