@@ -11,12 +11,13 @@
 
 ### capture/
 
-抓包系统演进：录制管线「传感层 + 消费者」重构（事件溯源式传感器三步走），上游讨论 `docs/discussions/CAPTURE_PROXY_AND_AGENT_HOOK_DISCUSSION.md` §7。
+抓包系统演进：录制管线「传感层 + 消费者」重构（事件溯源式传感器三步走）+ 入口扩展（托管浏览器发射器），上游讨论 `docs/discussions/CAPTURE_PROXY_AND_AGENT_HOOK_DISCUSSION.md` §2/§3/§7。
 
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
 | [capture-consumer-seam-plan](v0_1_6/capture/capture-consumer-seam-plan.md) | `module/request_catch.py` / `module/capture_consumers.py` / `tests/module/` | 消费者缝抽离（纯重构零行为变化，保留 done() 统一写库）+ 消费者单测，单 commit | 已实施 |
 | [capture-micro-batch-plan](v0_1_6/capture/capture-micro-batch-plan.md) | `schema/v7.sql` / `lib/db/*` / `module/capture_consumers.py` / `module/request_catch.py` / `qt_win/app.py` / `app_types` / `tests` | 攒批边抓边存（key_index 会话级去重 + pending 2000 上限 + 同步 flush）+ `capture_session_id` 溯源列，治 done() 崩溃全丢 | 待实施 |
+| [capture-managed-browser-plan](v0_1_6/capture/capture-managed-browser-plan.md) | `lib/managed_browser_lib.py`（新增）/ `qt_win/app.py` / `qt_win/mitmproxy_config_dialog.py` / `qt_ui` 两处重生成 / `app_types` / `config/work_file.py` / `tests/lib/` | 托管浏览器发射器：Chrome→Edge 探测 + SPKI pin 免证书 + Job Object 父死陪葬 + 可拆卸重开 + profile 重置；`managed_browser` 开关默认关，数据面零侵入 | 待实施 |
 
 ### test-group/
 
