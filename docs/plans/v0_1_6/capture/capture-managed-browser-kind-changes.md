@@ -1,0 +1,112 @@
+# 托管浏览器探测档位（auto/chrome/edge 严格语义）
+
+> capture-managed-browser-plan 的增量修正：托管浏览器探测由固定「Chrome → Edge」改为配置驱动的探测域，抓包配置弹窗新增档位下拉，支持定向指定优先浏览器（含 Edge 路径真机验证诉求）。
+
+## 1. 变更动机
+
+- 现状 `detect_browser()` 硬编码 Chrome → Edge 探测序，用户无法指定优先浏览器；
+- 真机验证需求：SPKI pin 免证书路径仅在 Chrome 验过，Edge（同 Chromium `IgnoreErrorsCertVerifier` 代码路径）预期一致但未实测——需要能「强制拉起 Edge」的配置手段；
+- 通用性：开发机可能 Chrome/Edge 并存但用户偏好其一，显式档位消除「拉起的不是我想要的浏览器」困惑。
+
+## 2. 配置模型
+
+`mitmproxy_config.json` + `managed_browser_kind: str`，三档**严格语义**：
+
+| 值 | 探测域 | 缺失行为 |
+|---|---|---|
+| `auto`（模板默认） | Chrome → Edge | 均无 → 降级提示「未检测到 Chrome/Edge」 |
+| `chrome` | 仅 Chrome spec | 未装 → 降级提示「未检测到 Chrome」，不回落 |
+| `edge` | 仅 Edge spec | 未装 → 降级提示「未检测到 Edge」，不回落 |
+
+- **严格语义决策**（已拍板）：显式档缺失时不回落另一款——① 验证场景需要「拉起的是 Edge」自证，回落会误导；② 心智模型简单选了谁就是谁；③ 实现即 spec 过滤，探测逻辑零新增；
+- 老配置缺键 → `auto` → 现状零回归；非法值（非 str/不在枚举）→ `APP_LOGGER.warning` + 回落 `auto`，校验风格同 `is_managed_browser_enabled`。
+
+## 3. 变更内容
+
+### 3.1 `lib/managed_browser_lib.py`
+
+```python
+MANAGED_BROWSER_KINDS = ('auto', 'chrome', 'edge')
+# BROWSER_SPECS 每项扩为 (kind, exe_name, rel_parts, env_roots)，探测序不变
+
+def get_managed_browser_kind(work_dir: str) -> str: ...
+  # ConfigFileManager 读 'managed_browser_kind'；合法档返回，非法 warn + 'auto'
+
+def detect_browser(kind: str = 'auto') -> Optional[Tuple[str, str]]: ...
+  # kind 过滤 spec（auto=全部 / 显式=单 spec）→ 沿用注册表+目录探测链
+  # 返回 (exe_path, kind) 二元组：状态文案需显示实际拉起的浏览器名
+```
+
+- `ManagedBrowser` 增 `browser_kind` 成员（构造传入，状态文案用）；
+- pin/旗标拼装/Job Object/`sweep_orphans` 全不动——探测是拉起前置过滤，数据面无感。
+
+### 3.2 类型与配置模板
+
+- `app_types/mitmproxy_types.py`：`MitmproxyConfig` + `managed_browser_kind: str`；
+- `config/work_file.py`：模板 + `"managed_browser_kind": "auto"`。
+
+### 3.3 抓包配置弹窗（`mitmproxy_config_win`）
+
+- `.ui`：`managedBrowserCheckBox` 下方新行 `QLabel「托管浏览器」` + `QComboBox managedBrowserKindComboBox`，`itemData` 存 kind 值：
+  - `自动检测（Chrome 优先）` → `auto`
+  - `仅 Chrome` → `chrome`
+  - `仅 Edge` → `edge`
+- 弹窗 +~30px 高 → `pyside6-uic` 重生成；
+- `mitmproxy_config_dialog.py`：回填 `findData` 定位（缺键回落 index 0=auto）；confirm 写回 `currentData`；`managedBrowserCheckBox.toggled` 联动 combo `setEnabled`（关态置灰但保留显示值）；
+- 样式：核对 `mitmproxy_config_win_style.py` QComboBox 片段覆盖——弹窗内首个下拉控件，大概率需补一条 fragment 挂载。
+
+### 3.4 `qt_win/app.py`
+
+- `_launch_managed_browser`：`kind = get_managed_browser_kind(work_dir)` → `detect_browser(kind)`；`detect_browser` 返回二元组后 `ManagedBrowser(browser_kind=...)`；
+- 降级提示按档区分：`auto` 提两款，显式档点名（「未检测到 Chrome」/「未检测到 Edge」）；
+- 状态 label 显示实际浏览器名：`托管浏览器：Chrome 运行中` / `Edge 已关闭`（auto 档也可见拉起者）；
+- watcher / 三清理路径 / `reopen_managed_browser_click` 全不动——reopen 走同一 `_launch_managed_browser` 路径自然吃到最新档位（运行期间改配置仅下次生效，与既有控件语义一致）。
+
+## 4. 影响面
+
+| 文件 | 改动量 |
+|---|---|
+| `app_types/mitmproxy_types.py` | +1 字段 |
+| `config/work_file.py` | 模板 +1 键 |
+| `lib/managed_browser_lib.py` | ~40 行（kind 枚举/读取/探测过滤/二元组返回/browser_kind 成员） |
+| `qt_win/app.py` | ~15 行（读 kind、降级文案、状态名） |
+| `qt_ui/mitmproxy_config_win/win_ui.ui` + `win_ui.py` | 新行 + 重生成 |
+| `qt_win/mitmproxy_config_dialog.py` | ~25 行（回填/写回/置灰联动） |
+| `qt_ui/mitmproxy_config_win/mitmproxy_config_win_style.py` | 0~1 处 fragment 挂载（待核对） |
+| `tests/lib/test_managed_browser_lib.py` | +~10 例，既有 auto 用例适配二元组返回 |
+
+零新增依赖、零数据面改动（mitmproxy 子进程/消费者/DB/桥协议/MCP 不动）、老配置零回归。
+
+## 5. 测试增补（`tests/lib/test_managed_browser_lib.py`）
+
+- `get_managed_browser_kind`：缺键/非 str/未知值 → `auto`+warn；三档各返回；
+- `detect_browser`：`auto` 序不变；**`chrome` 档 Chrome 缺失时即使 Edge 存在也返回 None（严格语义关键用例）**；`edge` 档镜像；二元组断言；
+- `build_launch_cmd`/`sweep_orphans`/Job Object 用例不动。
+
+## 6. 冒烟增补
+
+| 项 | 预期 |
+|---|---|
+| kind=`edge`（装 Edge） | 拉起 Edge，https 主站 + 跨域子资源均无拦截页（Edge 验证目的项） |
+| kind=`edge` 无 Edge（或 mock） | 降级提示点名 Edge，不拉起 Chrome |
+| kind=`auto` 无 Chrome 有 Edge | 自动回落 Edge（保底链顺带验） |
+| checkbox 关 | combo 置灰、档位值保留 |
+| 配置非法值 | `auto` 档生效 + warn 日志 |
+| 状态 label | 显示实际拉起浏览器名（Chrome/Edge） |
+
+## 7. 实施顺序
+
+1. `lib/managed_browser_lib.py` kind 枚举/读取/探测过滤/二元组返回 + 单测；
+2. `app.py` 读 kind/文案/状态名；
+3. `.ui` + dialog 回填写回置灰 + 样式核对；
+4. `ruff check` 归零 + `pytest` 全绿；
+5. 真机冒烟 §6（重点 `edge` 档免证书复验）；
+6. `feat(catch)` 提交，Refs 指本文件。
+
+## 8. 实施记录
+
+（待实施）
+
+## 9. 方案修正
+
+（暂无）
