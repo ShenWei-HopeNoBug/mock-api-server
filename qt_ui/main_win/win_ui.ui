@@ -392,16 +392,48 @@
        <number>8</number>
       </property>
       <item>
-       <widget class="QLabel" name="label_5">
-        <property name="font">
-         <font>
-          <pointsize>11</pointsize>
-         </font>
-        </property>
-        <property name="text">
-         <string>抓包配置</string>
-        </property>
-       </widget>
+       <layout class="QHBoxLayout" name="catchTitleRow">
+        <item>
+         <widget class="QLabel" name="label_5">
+          <property name="font">
+           <font>
+            <pointsize>11</pointsize>
+           </font>
+          </property>
+          <property name="text">
+           <string>抓包配置</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="catchTitleRowSpacer">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>40</width>
+            <height>20</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QLabel" name="managedBrowserStatusLabel">
+          <property name="font">
+           <font>
+            <pointsize>10</pointsize>
+           </font>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignRight|Qt::AlignVCenter</set>
+          </property>
+          <property name="text">
+           <string>托管浏览器：未启动</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
       </item>
       <item>
        <layout class="QHBoxLayout" name="catchRow">
@@ -448,16 +480,17 @@
          </widget>
         </item>
         <item>
-         <widget class="QLabel" name="managedBrowserStatusLabel">
-          <property name="font">
-           <font>
-            <pointsize>10</pointsize>
-           </font>
+         <spacer name="catchRowSpacer">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
           </property>
-          <property name="text">
-           <string>托管浏览器：未启动</string>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>40</width>
+            <height>20</height>
+           </size>
           </property>
-         </widget>
+         </spacer>
         </item>
         <item>
          <widget class="QPushButton" name="reopenManagedBrowserButton">
@@ -479,19 +512,6 @@
            <string>重开浏览器</string>
           </property>
          </widget>
-        </item>
-        <item>
-         <spacer name="catchRowSpacer">
-          <property name="orientation">
-           <enum>Qt::Horizontal</enum>
-          </property>
-          <property name="sizeHint" stdset="0">
-           <size>
-            <width>40</width>
-            <height>20</height>
-           </size>
-          </property>
-         </spacer>
         </item>
         <item>
          <widget class="QPushButton" name="catchServerButton">

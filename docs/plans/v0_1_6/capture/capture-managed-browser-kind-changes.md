@@ -117,6 +117,13 @@ def detect_browser(kind: str = 'auto') -> Optional[Tuple[str, str]]: ...
 
 ## 9. 方案修正
 
+### 2026-12-13 托管浏览器状态徽章挪至卡片标题行（真机发现遮挡）
+
+- **问题**：`managedBrowserStatusLabel` 在 catchRow 与端口号/spin/重开按钮/停止按钮同行，窗口定宽 619px 行内预算挤；带浏览器名的文案（「托管浏览器：Edge 已关闭」~180px）使 label 被压至 sizeHint 以下截字，视觉上被相邻按钮遮挡。
+- **修正**（变体 i，标题行不放按钮）：`label_5「抓包配置」` 单项包为 `catchTitleRow` HBox（label_5 + Expanding spacer + statusLabel `AlignRight|AlignVCenter` 贴右缘），statusLabel 从 catchRow 移入；catchRow 还原为 端口号+spin+spacer+重开浏览器+停止抓包服务（重开与停止右缘成组）。
+- **收益**：catchRow 彻底解套；标题行死空间利用为卡片级状态徽章位；空间富余使文案保留全称格式，无需瘦身/tooltip；隐藏语义不变（invisible 收缩回纯标题）。
+- **代价**：`app.py` 零逻辑改动（控件名不变）；状态徽章居标题行右侧为卡片首例，但作为动态显隐附属信息可接受。
+
 ### 2026-12-13 profile 目录按浏览器 kind 隔离
 
 - **问题**（评审发现）：`{work_dir}/browser-profile/` 浏览器无关共享——kind 增量引入多浏览器选择后，Chrome/Edge 交错使用同一 `user-data-dir` 会冲突：Chromium 单例互斥元数据（`Local State`/SingletonLock 系列）互相覆盖、profile 版本标记分叉触发「由更新版本创建」告警、残留实例撞单例拒启动；两家 profile schema 双向写不是受支持路径。
