@@ -15,7 +15,8 @@
 
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
-| [capture-watch-trigger-plan](v0_1_7/capture/capture-watch-trigger-plan.md) | `lib/capture_rule_lib.py`（新增）/ `module/{capture_consumers,request_catch,asyncio_mitmproxy_server}.py` / `qt_win/{app,mitmproxy_config_dialog}.py` / `qt_ui` 两处重生成 / `app_types` / `config/work_file.py` / `tests` | `capture_record`/`capture_watch` 双开关 + `RuleMatchConsumer`（内置规则/cooldown）+ 事件 queue → 主进程 sink（log+徽章）；规则外置/事件表/推送 sinks 后置 | 待实施 |
+| [capture-watch-trigger-plan](v0_1_7/capture/capture-watch-trigger-plan.md) | `lib/capture_rule_lib.py`（新增）/ `module/{capture_consumers,request_catch,asyncio_mitmproxy_server}.py` / `qt_win/{app,mitmproxy_config_dialog}.py` / `qt_ui` 两处重生成 / `app_types` / `config/work_file.py` / `tests` | `capture_record`/`capture_watch` 双开关 + `RuleMatchConsumer`（内置规则/cooldown）+ 事件 queue → 主进程 sink（log+徽章）；规则外置/事件表/推送 sinks 后置 | 已实施 |
+| [capture-consumers-package-refactor-plan](v0_1_7/capture/capture-consumers-package-refactor-plan.md) | `module/capture_consumers.py`（删）/ `lib/capture/` 包（新增六文件）/ `module/request_catch.py` / 两测试文件 import | 462 行单文件拆为 `lib/capture/` 包：dispatcher/constants 分层 + 三消费者各占一文件，`__init__` re-export 公共面；纯结构重构行为零变化 | 待实施 |
 
 ## v0_1_6/
 
