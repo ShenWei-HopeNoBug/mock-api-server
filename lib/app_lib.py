@@ -11,10 +11,13 @@ import win32con
 import win32gui
 import win32process
 from PySide6.QtCore import QSharedMemory
-from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QMenu
 
-from app_types.app_gui_types import AppServerRunningData
+from app_types.app_gui_types import (
+  AppServerRunningData,
+  MenuActionConfig,
+  MenuDisableConfig,
+)
 from app_types.db_types import ApiData, ApiQuery
 from config.enum import SERVER
 from lib.db import MockDB, MockDBCache
@@ -245,27 +248,24 @@ def open_operation_manual_html(root_dir: str = '.') -> bool:
 
 
 @error_catch(error_msg='批量设置菜单元素配置失败')
-def set_menu_config(menu: Optional[QMenu], config_list: List[Dict[str, Any]]) -> None:
-  def menu_action_callback(action: QAction) -> None:
-    action_name = action.text()
-    for conf in config_list:
-      callback = conf.get('callback')
-      name = conf.get('name', '')
-      if name == action_name:
-        if callable(callback):
-          callback()
-        return
-
+def set_menu_config(menu: Optional[QMenu], config_list: List[MenuActionConfig]) -> None:
   for config in config_list:
-    menu_name = config.get('name', '')
-    menu.addAction(menu_name)
+    item = config.get('item')
+    callback = config.get('callback')
+    if not item:
+      continue
 
-  menu.triggered.connect(menu_action_callback)
+    action = menu.addAction(item.label)
+    # key 挂 data 供禁用匹配等事后查找，label 仅为展示文案不参与逻辑匹配
+    action.setData(item.key)
+    # triggered 带 checked 参数，循环闭包以默认参数固定当前 callback
+    if callable(callback):
+      action.triggered.connect(lambda _checked=False, cb=callback: cb())
 
 
 # 批量设置菜单元素禁用状态
 @error_catch(error_msg='批量设置菜单元素禁用状态失败')
-def set_menu_item_disabled(menu: Optional[QMenu], disable_list: List[Dict[str, Any]]) -> None:
+def set_menu_item_disabled(menu: Optional[QMenu], disable_list: List[MenuDisableConfig]) -> None:
   if not menu or not len(disable_list):
     return
 
@@ -273,23 +273,24 @@ def set_menu_item_disabled(menu: Optional[QMenu], disable_list: List[Dict[str, A
   disable_dict: Dict[str, bool] = {}
   action_set = set()
   for config in disable_list:
-    action_name = config.get('action_name', '')
+    item = config.get('action')
     disabled = config.get('disabled', False)
-    if action_name:
-      action_set.add(action_name)
-      disable_dict[action_name] = disabled
+    if item:
+      action_set.add(item.key)
+      disable_dict[item.key] = disabled
 
   actions = menu.actions()
   for action in actions:
     if not len(action_set):
       return
 
-    action_name = action.text()
+    # 分隔符等未挂 key 的 action data() 为 None，天然不匹配
+    action_key = action.data()
     # 设置匹配到的菜单的禁用状态
-    if action_name in action_set:
-      disabled = disable_dict.get(action_name, False)
+    if action_key in action_set:
+      disabled = disable_dict.get(action_key, False)
       action.setEnabled(not disabled)
-      action_set.remove(action_name)
+      action_set.remove(action_key)
 
 
 @error_catch(error_msg='检查 APP_SERVER 是否运行失败！', error_return=False)

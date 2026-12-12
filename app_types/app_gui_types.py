@@ -2,7 +2,7 @@
 """
 GUI 相关的类型定义
 """
-from typing import List, Literal, Optional, TypedDict
+from typing import Callable, List, Literal, NamedTuple, Optional, TypedDict
 
 from app_types.db_types import ApiData, TestGroupSummary
 from app_types.request_types import RequestContentType
@@ -292,3 +292,30 @@ class AppServerRunningData(TypedDict):
   """
   success: bool  # APP_SERVER 是否成功启动
   port: int  # APP_SERVER 监听端口号
+
+
+class MenuItem(NamedTuple):
+  """
+  菜单项描述：展示文案与逻辑标识分离。
+
+  key 为稳定逻辑标识，挂在 QAction.setData() 上供禁用匹配等事后查找；
+  label 为菜单展示文案，改动不影响任何逻辑匹配。
+  """
+  key: str
+  label: str
+
+
+class MenuActionConfig(TypedDict):
+  """
+  set_menu_config 单项配置。
+  """
+  item: MenuItem            # 菜单项（key/label）
+  callback: Callable[[], None]  # 触发回调，经 action.triggered 直挂
+
+
+class MenuDisableConfig(TypedDict):
+  """
+  set_menu_item_disabled 单项配置。
+  """
+  action: MenuItem   # 目标菜单项，按 item.key 匹配 action.data()
+  disabled: bool     # True 禁用，False 启用

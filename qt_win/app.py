@@ -217,10 +217,10 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     file_menu = menu_bar.addMenu(FILE.MENU_NAME)
     self.file_menu = file_menu
     set_menu_config(file_menu, [
-      {"name": FILE.CHANGE_WORK_DIR, "callback": self.select_work_dir},
-      {"name": FILE.OPEN_WORK_DIR, "callback": open_work_dir},
-      {"name": FILE.OUTPUT_STATIC_FILE, "callback": self.output_static},
-      {"name": FILE.EXIT_APP, "callback": self.quit_app},
+      {"item": FILE.CHANGE_WORK_DIR, "callback": self.select_work_dir},
+      {"item": FILE.OPEN_WORK_DIR, "callback": open_work_dir},
+      {"item": FILE.OUTPUT_STATIC_FILE, "callback": self.output_static},
+      {"item": FILE.EXIT_APP, "callback": self.quit_app},
     ])
     # 「退出」与功能项之间加分隔符
     file_menu.insertSeparator(file_menu.actions()[-1])
@@ -261,11 +261,11 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     edit_menu = menu_bar.addMenu(EDIT.MENU_NAME)
     self.edit_menu = edit_menu
     set_menu_config(edit_menu, [
-      {"name": EDIT.MITMPROXY_EDIT, "callback": open_mitmproxy_config_dialog},
-      {"name": EDIT.DOWNLOAD_EDIT, "callback": open_download_dialog},
-      {"name": EDIT.SERVER_EDIT, "callback": open_server_config_dialog},
-      {"name": EDIT.MITMPROXY_DATA_EDIT, "callback": open_mitmproxy_data_edit_dialog},
-      {"name": EDIT.DOWNLOAD_PROXY_EDIT, "callback": open_download_proxy_config_dialog},
+      {"item": EDIT.MITMPROXY_EDIT, "callback": open_mitmproxy_config_dialog},
+      {"item": EDIT.DOWNLOAD_EDIT, "callback": open_download_dialog},
+      {"item": EDIT.SERVER_EDIT, "callback": open_server_config_dialog},
+      {"item": EDIT.MITMPROXY_DATA_EDIT, "callback": open_mitmproxy_data_edit_dialog},
+      {"item": EDIT.DOWNLOAD_PROXY_EDIT, "callback": open_download_proxy_config_dialog},
     ])
 
     # ---------------------
@@ -283,8 +283,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
     help_menu = menu_bar.addMenu(HELP.MENU_NAME)
     set_menu_config(help_menu, [
-      {"name": HELP.OPERATION_MANUAL, "callback": open_operation_manual},
-      {"name": HELP.ABOUT, "callback": open_about_dialog},
+      {"item": HELP.OPERATION_MANUAL, "callback": open_operation_manual},
+      {"item": HELP.ABOUT, "callback": open_about_dialog},
     ])
 
   # 绑定窗口事件
@@ -365,7 +365,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       or self.download_status != 'READY'
     )
     set_menu_item_disabled(self.file_menu, [
-      {"action_name": FILE.CHANGE_WORK_DIR, "disabled": locked},
+      {"action": FILE.CHANGE_WORK_DIR, "disabled": locked},
     ])
 
   # 主面板三服务按钮可用性聚合：走 _service_enabled 跨服务互斥单源矩阵
@@ -424,7 +424,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.staticLoadSpeedSpinBox.setDisabled(disabled)
     self._refresh_work_dir_menu_state()
     set_menu_item_disabled(self.edit_menu, [
-      {"action_name": EDIT.SERVER_EDIT, "disabled": disabled},
+      {"action": EDIT.SERVER_EDIT, "disabled": disabled},
     ])
     self._refresh_service_button_states()
 
@@ -458,9 +458,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
     self._refresh_work_dir_menu_state()
     set_menu_item_disabled(self.edit_menu, [
-      {"action_name": EDIT.SERVER_EDIT, "disabled": disabled},
-      {"action_name": EDIT.DOWNLOAD_EDIT, "disabled": disabled},
-      {"action_name": EDIT.DOWNLOAD_PROXY_EDIT, "disabled": disabled},
+      {"action": EDIT.SERVER_EDIT, "disabled": disabled},
+      {"action": EDIT.DOWNLOAD_EDIT, "disabled": disabled},
+      {"action": EDIT.DOWNLOAD_PROXY_EDIT, "disabled": disabled},
     ])
 
   # 抓包服务启动状态变化
@@ -488,8 +488,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
     self._refresh_work_dir_menu_state()
     set_menu_item_disabled(self.edit_menu, [
-      {"action_name": EDIT.MITMPROXY_EDIT, "disabled": disabled},
-      {"action_name": EDIT.MITMPROXY_DATA_EDIT, "disabled": disabled},
+      {"action": EDIT.MITMPROXY_EDIT, "disabled": disabled},
+      {"action": EDIT.MITMPROXY_DATA_EDIT, "disabled": disabled},
     ])
     self._refresh_service_button_states()
 

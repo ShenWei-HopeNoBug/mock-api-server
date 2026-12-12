@@ -63,6 +63,7 @@ MCP 服务的 agent 引导体系：入库文档集（`appServer/static/docs/mcp/
 | 文档 | 范围 | 说明 | 状态 |
 |---|---|---|---|
 | [main-win-service-button-lock-plan](v0_1_6/main-win/main-win-service-button-lock-plan.md) | `qt_win/app.py` | 三服务按钮使能聚合到 `_service_enabled` 单源矩阵（修 mock+MCP 并存时 catchServerButton 使能泄漏），单 commit | 已实施 |
+| [main-win-menu-item-key-plan](v0_1_6/main-win/main-win-menu-item-key-plan.md) | `app_types` / `config/menu/*` / `lib/app_lib.py` / `qt_win/app.py` | 菜单项 label/key 分离：`MenuItem` 常量 + action 回调直挂（去文本反查分发）+ `setData` 承载禁用匹配 key，单 commit | 已实施 |
 
 ## v0_1_5/
 
