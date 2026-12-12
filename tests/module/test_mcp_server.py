@@ -398,6 +398,9 @@ class TestListMockAssets:
     static_dir.mkdir()
     (static_dir / 'Banner.PNG').write_bytes(b'x')
     (static_dir / 'logo.png').write_bytes(b'x')
+    # 排序主键 mtime 倒序：钉死同值走 file_name 兜底，消 Windows mtime 时间片抖动
+    for name in ('Banner.PNG', 'logo.png'):
+      os.utime(static_dir / name, (1000000000, 1000000000))
     # 大小写不敏感子串过滤
     assert [f['file_name'] for f in tool('list_mock_assets')(name_like='banner')['files']] == ['Banner.PNG']
     assert [f['file_name'] for f in tool('list_mock_assets')(name_like='.PNG')['files']] == ['Banner.PNG', 'logo.png']
