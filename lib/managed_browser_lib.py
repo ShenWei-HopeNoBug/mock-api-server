@@ -101,6 +101,8 @@ def find_mitmproxy_ca_cert() -> Optional[str]:
 
 
 # 计算证书 SPKI pin：公钥 DER → sha256 → base64
+# 返回裸 base64：Chromium 对 spki-list 每个逗号分隔值内部自行拼 "sha256/" 前缀再解析
+# （ignore_errors_cert_verifier.cc MakeWhitelist），值里再带前缀会静默解析失败、白名单为空
 def compute_spki_pin(ca_cert_path: str) -> str:
   with open(ca_cert_path, 'rb') as fl:
     cert = x509.load_pem_x509_certificate(fl.read())
@@ -108,8 +110,7 @@ def compute_spki_pin(ca_cert_path: str) -> str:
     serialization.Encoding.DER,
     serialization.PublicFormat.SubjectPublicKeyInfo,
   )
-  b64 = base64.b64encode(hashlib.sha256(public_der).digest()).decode('ascii')
-  return f'sha256/{b64}'
+  return base64.b64encode(hashlib.sha256(public_der).digest()).decode('ascii')
 
 
 # 解析当前可用的 SPKI pin：找 CA + 计算；任一失败 warn 并返回 None（调用方回落整旗豁免）

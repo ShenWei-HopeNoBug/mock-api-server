@@ -301,4 +301,10 @@ catchRow 追加：
 
 > 增量追加，不改正文。
 
-（暂无）
+### 2026-12-13 spki-list pin 值格式修复（真机冒烟发现）
+
+- **现象**：真机冒烟第 1 项——托管 Chrome 开 https 站点弹 `NET::ERR_CERT_AUTHORITY_INVALID` 拦截页，pin 豁免未生效；拦截页「继续访问」为 per-origin 决策（记 profile），跨域资源（S3 图片等）仍被拦。
+- **根因**：`compute_spki_pin` 返回 `"sha256/{b64}"` 带前缀值（误套 HPKP `Public-Key-Pins` 头格式）。Chromium `ignore_errors_cert_verifier.cc::MakeWhitelist` 对每个逗号分隔值**内部自拼** `"sha256/"` 前缀走 `HashValue::FromString` → `"sha256/" + "sha256/{b64}"` base64 解码失败 → `LOG(ERROR) Invalid SPKI` 静默丢弃 → 白名单为空，旗标形同虚设。HTTP Toolkit `chrome://version` 实证旗标值为裸 base64；`network_switches.cc` 注释明确值为 "Base64-encoded SHA-256 SPKI Fingerprints"。
+- **修复**：`compute_spki_pin` 返回裸 base64；`build_launch_cmd` 旗标值不变（值透传）；测试断言更新（`test_compute_spki_pin_format`/`test_resolve_spki_pin_with_ca`/`test_build_cmd_with_pin_uses_spki_list`）。正文 §3/§4/§9 中 `sha256/{pin}` 表述为历史记录保留不改正文，以本条为准：pin = 裸 base64。
+- **顺带确认的隐藏前提**：① 该旗标仅在 `--user-data-dir` 存在时生效（`MaybeWrapCertVerifier` 前置检查，本方案独立 profile 天然满足）；② 白名单对握手下发链中**任意**证书算 SPKI 交集匹配，与 origin 无关 → 修好后跨域资源一并豁免。
+- **待复验**：修复后重跑冒烟第 1/2 项（https 主站 + 跨域子资源），确认无拦截页且 `chrome://version` 旗标值为裸 base64。

@@ -171,7 +171,8 @@ def test_compute_spki_pin_format(tmp_path):
     serialization.PublicFormat.SubjectPublicKeyInfo,
   )
   expected_b64 = base64.b64encode(hashlib.sha256(expected_der).digest()).decode('ascii')
-  assert pin == f'sha256/{expected_b64}'
+  # Chromium 内部自拼 "sha256/" 前缀解析，pin 值必须是裸 base64
+  assert pin == expected_b64
 
 
 def test_resolve_spki_pin_no_ca(monkeypatch, tmp_path):
@@ -183,11 +184,15 @@ def test_resolve_spki_pin_no_ca(monkeypatch, tmp_path):
 def test_resolve_spki_pin_with_ca(monkeypatch, tmp_path):
   confdir = tmp_path / '.mitmproxy'
   confdir.mkdir()
-  cert_path, _ = _make_ca_cert(confdir)
+  cert_path, key = _make_ca_cert(confdir)
   monkeypatch.setenv('USERPROFILE', str(tmp_path))
   assert os.path.normpath(mbl.find_mitmproxy_ca_cert()) == os.path.normpath(cert_path)
-  pin = mbl.resolve_spki_pin()
-  assert pin is not None and pin.startswith('sha256/')
+  expected_der = key.public_key().public_bytes(
+    serialization.Encoding.DER,
+    serialization.PublicFormat.SubjectPublicKeyInfo,
+  )
+  expected_b64 = base64.b64encode(hashlib.sha256(expected_der).digest()).decode('ascii')
+  assert mbl.resolve_spki_pin() == expected_b64
 
 
 def test_resolve_spki_pin_broken_ca(monkeypatch, tmp_path):
@@ -202,11 +207,11 @@ def test_resolve_spki_pin_broken_ca(monkeypatch, tmp_path):
 
 
 def test_build_cmd_with_pin_uses_spki_list():
-  cmd = mbl.build_launch_cmd(r'C:\chrome.exe', 8080, r'C:\work\browser-profile', 'sha256/abc')
+  cmd = mbl.build_launch_cmd(r'C:\chrome.exe', 8080, r'C:\work\browser-profile', 'abcDEF123=')
   assert cmd[0] == r'C:\chrome.exe'
   assert '--proxy-server=127.0.0.1:8080' in cmd
   assert r'--user-data-dir=C:\work\browser-profile' in cmd
-  assert '--ignore-certificate-errors-spki-list=sha256/abc' in cmd
+  assert '--ignore-certificate-errors-spki-list=abcDEF123=' in cmd
   # 整旗豁免不混用（精确成员判断：spki-list 与整旗是不同条目）
   assert '--ignore-certificate-errors' not in cmd
   assert '--no-first-run' in cmd and '--no-default-browser-check' in cmd
