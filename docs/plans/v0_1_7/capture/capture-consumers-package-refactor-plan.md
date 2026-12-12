@@ -1,6 +1,6 @@
 # 抓包消费者拆分：`lib/capture/` 包化重构
 
-- 状态：待实施
+- 状态：已实施
 - 关联：[capture-watch-trigger-plan](capture-watch-trigger-plan.md)（本重构为其后续结构整理）
 
 ## 1. 背景与目标
@@ -84,7 +84,10 @@ lib/capture/
 
 > 增量追加，不改正文。
 
-（待填）
+- `module/capture_consumers.py` 删除，462 行按方案六块平移至 `lib/capture/`：`constants.py`（3 常量）、`dispatcher.py`（FlowDispatcher）、`api_record.py`、`static_asset.py`、`rule_match.py`、`__init__.py`（re-export + `__all__`）。
+- 消费方 import 更新：`module/request_catch.py` 1 处、`tests/module/test_capture_consumers.py` 2 处、`tests/module/test_request_catch.py` 1 处。
+- 注意点：测试 monkeypatch 目标由 `module.capture_consumers` 改为 `lib.capture.api_record`（`PENDING_MAX_KEYS` 实际绑定命名空间），断言语义不变。
+- 验证：`ruff check` 归零；pytest 全量用例通过（期间发现 `test_mcp_server.py::TestListMockAssets::test_name_like_filter` 存在 mtime 时间片相关的既有偶发，与本重构无关，另行处理）。
 
 ## 10. 方案修正
 

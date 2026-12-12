@@ -18,18 +18,18 @@ from config.work_file import (
   DB_DATA_PATH,
   MITMPROXY_CONFIG_PATH,
 )
-from lib.capture_rule_lib import BUILTIN_WATCH_RULES
-from lib.db import MockDB
-from lib.logger_lib import CATCH_LOGGER
-from lib.utils_lib import generate_capture_session_id
-from lib.work_file_lib import create_work_files
-from module.capture_consumers import (
+from lib.capture import (
   DEFAULT_FLUSH_BATCH_SIZE,
   ApiRecordConsumer,
   FlowDispatcher,
   RuleMatchConsumer,
   StaticAssetConsumer,
 )
+from lib.capture_rule_lib import BUILTIN_WATCH_RULES
+from lib.db import MockDB
+from lib.logger_lib import CATCH_LOGGER
+from lib.utils_lib import generate_capture_session_id
+from lib.work_file_lib import create_work_files
 
 
 # 抓包 addon 壳：mitmproxy 生命周期钩子 + 停止信号门控 + 消费者装配与收尾编排

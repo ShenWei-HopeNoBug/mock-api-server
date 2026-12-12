@@ -6,14 +6,14 @@ import pytest
 
 from app_types.db_types import ApiQuery
 from config.work_file import DB_DATA_PATH, MITMPROXY_CONFIG_PATH
-from lib.db import MockDB
-from lib.utils_lib import JsonFormat
-from module.capture_consumers import (
+from lib.capture import (
   DEFAULT_FLUSH_BATCH_SIZE,
   ApiRecordConsumer,
   RuleMatchConsumer,
   StaticAssetConsumer,
 )
+from lib.db import MockDB
+from lib.utils_lib import JsonFormat
 from module.request_catch import RequestRecorder
 
 INCLUDE_DOMAIN = r'api\.example\.com'

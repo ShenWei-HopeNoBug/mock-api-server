@@ -4,11 +4,11 @@ import queue
 
 import pytest
 
-import module.capture_consumers as consumers_module
+import lib.capture.api_record as consumers_module
 from app_types.db_types import ApiQuery, ApiRecord
 from app_types.mitmproxy_types import CapturePhase, CaptureRule
 from config.enum.BIZ_CODE import BIZ_SUCCESS
-from module.capture_consumers import (
+from lib.capture import (
   ApiRecordConsumer,
   FlowDispatcher,
   RuleMatchConsumer,
