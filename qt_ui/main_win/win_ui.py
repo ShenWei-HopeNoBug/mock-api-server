@@ -214,6 +214,20 @@ class Ui_MainWindow(object):
 
         self.catchRow.addWidget(self.catchServerPortSpinBox)
 
+        self.managedBrowserStatusLabel = QLabel(self.cardCatch)
+        self.managedBrowserStatusLabel.setObjectName(u"managedBrowserStatusLabel")
+        self.managedBrowserStatusLabel.setFont(font)
+
+        self.catchRow.addWidget(self.managedBrowserStatusLabel)
+
+        self.reopenManagedBrowserButton = QPushButton(self.cardCatch)
+        self.reopenManagedBrowserButton.setObjectName(u"reopenManagedBrowserButton")
+        self.reopenManagedBrowserButton.setMinimumSize(QSize(0, 32))
+        self.reopenManagedBrowserButton.setFont(font)
+        self.reopenManagedBrowserButton.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+
+        self.catchRow.addWidget(self.reopenManagedBrowserButton)
+
         self.catchRowSpacer = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
         self.catchRow.addItem(self.catchRowSpacer)
@@ -304,6 +318,8 @@ class Ui_MainWindow(object):
         self.staticDownloadButton.setText(QCoreApplication.translate("MainWindow", u"\u9759\u6001\u8d44\u6e90\u4e0b\u8f7d", None))
         self.label_5.setText(QCoreApplication.translate("MainWindow", u"\u6293\u5305\u914d\u7f6e", None))
         self.label_3.setText(QCoreApplication.translate("MainWindow", u"\u7aef\u53e3\u53f7\uff1a", None))
+        self.managedBrowserStatusLabel.setText(QCoreApplication.translate("MainWindow", u"\u6258\u7ba1\u6d4f\u89c8\u5668\uff1a\u672a\u542f\u52a8", None))
+        self.reopenManagedBrowserButton.setText(QCoreApplication.translate("MainWindow", u"\u91cd\u5f00\u6d4f\u89c8\u5668", None))
         self.catchServerButton.setText(QCoreApplication.translate("MainWindow", u"\u542f\u52a8\u6293\u5305\u670d\u52a1", None))
         self.label_mcp.setText(QCoreApplication.translate("MainWindow", u"MCP \u914d\u7f6e", None))
         self.label_mcp_port.setText(QCoreApplication.translate("MainWindow", u"\u7aef\u53e3\u53f7\uff1a", None))

@@ -23,7 +23,7 @@ class Ui_Dialog(object):
     def setupUi(self, Dialog):
         if not Dialog.objectName():
             Dialog.setObjectName(u"Dialog")
-        Dialog.resize(520, 520)
+        Dialog.resize(520, 560)
         self.verticalLayoutWidget = QWidget(Dialog)
         self.verticalLayoutWidget.setObjectName(u"verticalLayoutWidget")
         self.verticalLayoutWidget.setGeometry(QRect(20, 20, 481, 381))
@@ -50,9 +50,19 @@ class Ui_Dialog(object):
         self.flushBatchSizeSpinBox.setFont(font)
         self.flushBatchSizeSpinBox.setMinimum(1)
         self.flushBatchSizeSpinBox.setMaximum(2000)
+        self.managedBrowserCheckBox = QCheckBox(Dialog)
+        self.managedBrowserCheckBox.setObjectName(u"managedBrowserCheckBox")
+        self.managedBrowserCheckBox.setGeometry(QRect(20, 452, 300, 32))
+        self.managedBrowserCheckBox.setFont(font)
+        self.managedBrowserCheckBox.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.resetManagedBrowserButton = QPushButton(Dialog)
+        self.resetManagedBrowserButton.setObjectName(u"resetManagedBrowserButton")
+        self.resetManagedBrowserButton.setGeometry(QRect(330, 452, 170, 30))
+        self.resetManagedBrowserButton.setFont(font)
+        self.resetManagedBrowserButton.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.confirmPushButton = QPushButton(Dialog)
         self.confirmPushButton.setObjectName(u"confirmPushButton")
-        self.confirmPushButton.setGeometry(QRect(430, 470, 71, 30))
+        self.confirmPushButton.setGeometry(QRect(430, 510, 71, 30))
         self.confirmPushButton.setFont(font)
         self.confirmPushButton.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
@@ -65,6 +75,8 @@ class Ui_Dialog(object):
         Dialog.setWindowTitle(QCoreApplication.translate("Dialog", u"Dialog", None))
         self.incrementalSaveCheckBox.setText(QCoreApplication.translate("Dialog", u"\u8fb9\u6293\u8fb9\u5b58\uff08\u5d29\u6e83\u53ea\u4e22\u6700\u540e\u4e00\u6279\uff09", None))
         self.flushBatchSizeLabel.setText(QCoreApplication.translate("Dialog", u"\u6512\u6279\u9608\u503c\uff1a", None))
+        self.managedBrowserCheckBox.setText(QCoreApplication.translate("Dialog", u"\u542f\u52a8\u6293\u5305\u65f6\u81ea\u52a8\u6253\u5f00\u6258\u7ba1\u6d4f\u89c8\u5668", None))
+        self.resetManagedBrowserButton.setText(QCoreApplication.translate("Dialog", u"\u91cd\u7f6e\u6258\u7ba1\u6d4f\u89c8\u5668\u6570\u636e", None))
         self.confirmPushButton.setText(QCoreApplication.translate("Dialog", u"\u786e\u5b9a", None))
     # retranslateUi
 

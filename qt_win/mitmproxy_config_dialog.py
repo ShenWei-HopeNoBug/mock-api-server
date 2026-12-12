@@ -1,14 +1,18 @@
 # -*- coding: utf-8 -*-
 import copy
 import os
+import shutil
 from typing import Optional
 
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QWidget
 
 from config.work_file import DEFAULT_WORK_DIR, MITMPROXY_CONFIG_PATH, WORK_FILE_DICT
+from lib.logger_lib import APP_LOGGER
+from lib.managed_browser_lib import get_profile_dir
 from lib.utils_lib import ConfigFileManager
 from qt_ui.list_edit_module.module import ListEditModule
+from qt_ui.message_box import msg_error, msg_info, msg_question
 from qt_ui.mitmproxy_config_win import mitmproxy_config_win_style
 from qt_ui.mitmproxy_config_win.win_ui import Ui_Dialog
 
@@ -29,6 +33,8 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
 
     # 抓包配置文件读写管理器
     self.mitmproxy_config_manager: ConfigFileManager = mitmproxy_config_manager
+    # 工作目录（托管浏览器 profile 重置定位用）
+    self.work_dir: str = work_dir
     # http_path 编辑模组
     self.http_path_edit_weight: Optional[ListEditModule] = None
     # static_path 编辑模组
@@ -58,6 +64,12 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
       flush_batch_size = 20
     self.flushBatchSizeSpinBox.setValue(flush_batch_size)
 
+    # 托管浏览器开关回填（缺失/非法值回落不勾选）
+    managed_browser = self.mitmproxy_config_manager.get(key='managed_browser')
+    self.managedBrowserCheckBox.setChecked(managed_browser is True)
+    self.managedBrowserCheckBox.setToolTip('独立 Chrome/Edge 窗口，免装代理插件与 CA 证书')
+    self.resetManagedBrowserButton.setToolTip('清空托管浏览器数据（登录态等），用于重新录制需登录的站点')
+
     # http_path 编辑模组
     http_path_edit_weight = ListEditModule(
       self,
@@ -86,6 +98,7 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
 
   def add_events(self) -> None:
     self.confirmPushButton.clicked.connect(self.confirm)
+    self.resetManagedBrowserButton.clicked.connect(self.reset_managed_browser)
 
   def confirm(self) -> None:
     self.mitmproxy_config_manager.set(
@@ -104,4 +117,23 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
       key='flush_batch_size',
       value=self.flushBatchSizeSpinBox.value(),
     )
+    self.mitmproxy_config_manager.set(
+      key='managed_browser',
+      value=self.managedBrowserCheckBox.isChecked(),
+    )
     self.close()
+
+  # 重置托管浏览器数据：清空 profile 目录（登录态等）；文件锁报错即占用提示
+  def reset_managed_browser(self) -> None:
+    profile_dir = get_profile_dir(self.work_dir)
+    if not os.path.isdir(profile_dir):
+      msg_info(self, '托管浏览器', '托管浏览器无数据可重置')
+      return
+    if not msg_question(self, '托管浏览器', '将清空托管浏览器数据（登录态等），是否继续？'):
+      return
+    try:
+      shutil.rmtree(profile_dir)
+      msg_info(self, '托管浏览器', '托管浏览器数据已重置')
+    except Exception as e:
+      APP_LOGGER.error(f'托管浏览器数据重置失败：{e}')
+      msg_error(self, '托管浏览器', '删除失败，可能有托管浏览器进程占用，请关闭后重试！')

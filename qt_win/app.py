@@ -42,6 +42,15 @@ from lib.db import MockDBCache
 from lib.decorate import create_thread, error_catch
 from lib.download_lib import download_server_static
 from lib.logger_lib import APP_LOGGER, get_log_queue, shutdown_logging
+from lib.managed_browser_lib import (
+  ManagedBrowser,
+  build_launch_cmd,
+  detect_browser,
+  get_profile_dir,
+  is_managed_browser_enabled,
+  resolve_spki_pin,
+  sweep_orphans,
+)
 from lib.pet_lib import ensure_pet_model_config, load_pet_model_config
 from lib.server_lib import server_process_start
 from lib.system_lib import HISTORY_CONFIG_MANAGER
@@ -80,6 +89,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
   mcp_server_status_signal: Signal = Signal(str)
   # 提示弹窗信号
   message_dialog_signal: Signal = Signal(str, str, str)
+  # 托管浏览器运行信号
+  managed_browser_status_signal: Signal = Signal(str)
   # 退出清理完成信号
   cleanup_done_signal: Signal = Signal()
   # 退出清理进度信号
@@ -162,6 +173,12 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.mitmproxy_ready_event: Optional[EventType] = None
     # 当前抓包会话 id（启动抓包时铸造，停止/终止后置空）
     self.mitmproxy_session_id: Optional[str] = None
+    # 托管浏览器实例（抓包会话的可拆卸客户端，关窗/强杀不丢会话）
+    self._managed_browser: Optional[ManagedBrowser] = None
+    # 本次抓包会话的托管浏览器开关快照（启动时读取，会话内不变）
+    self._managed_browser_session: bool = False
+    # 托管浏览器状态：OFF 未启动 / STARTING 拉起中 / RUNNING 运行中 / EXITED 已关闭
+    self._managed_browser_status: str = 'OFF'
     # 退出蒙层
     self._exit_overlay: Optional[QFrame] = None
     self._exit_tip_label: Optional[QLabel] = None
@@ -199,6 +216,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.setWindowTitle(f'Mock Server {app_env.VERSION}')
     self.setWindowOpacity(0.95)
     self.setStyleSheet(main_win_style.window)
+    # 托管浏览器控件初始隐藏：仅「会话开关开 + 抓包 RUNNING」时有意义
+    self.managedBrowserStatusLabel.setVisible(False)
+    self.reopenManagedBrowserButton.setVisible(False)
 
   # 渲染菜单栏
   def render_menu_bar(self) -> None:
@@ -294,6 +314,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.mcp_server_status_signal.connect(self.mcp_server_status_change)
     self.downloading_signal.connect(self.downloading_change)
     self.mitmproxy_server_status_signal.connect(self.mitmproxy_server_status_change)
+    self.managed_browser_status_signal.connect(self.managed_browser_status_change)
     self.message_dialog_signal.connect(self.show_message_dialog)
     self.cleanup_done_signal.connect(self._on_cleanup_done)
     self.cleanup_progress_signal.connect(self._on_cleanup_progress)
@@ -335,6 +356,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.staticLoadSpeedSpinBox.valueChanged.connect(static_load_speed_change)
     # 抓包服务按钮
     self.catchServerButton.clicked.connect(self.catch_server_button_click)
+    # 重开托管浏览器按钮
+    self.reopenManagedBrowserButton.clicked.connect(self.reopen_managed_browser_click)
     # 压缩静态资源按钮
     self.compressCheckBox.setChecked(self.compress_image)
     self.compressCheckBox.clicked.connect(compress_image_button_click)
@@ -486,6 +509,12 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self.catchServerButton.setText(button_text)
     self.catchServerPortSpinBox.setDisabled(disabled)
 
+    # 回到 READY 即会话终结：托管浏览器会话快照与状态一并归位
+    if text == 'READY':
+      self._managed_browser_session = False
+      self._managed_browser_status = 'OFF'
+    self._refresh_managed_browser_widgets()
+
     self._refresh_work_dir_menu_state()
     set_menu_item_disabled(self.edit_menu, [
       {"action": EDIT.MITMPROXY_EDIT, "disabled": disabled},
@@ -578,6 +607,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
   # 强制终止 mitmproxy 子进程并清理引用
   def _terminate_mitmproxy_process(self, reason: str, timeout: int = 3) -> None:
+    # 托管浏览器随抓包进程一并收编（幂等）
+    self._terminate_managed_browser()
     if self.mitmproxy_process is None:
       return
     if self.mitmproxy_process.is_alive():
@@ -606,6 +637,11 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     if self.mitmproxy_process is not None and self.mitmproxy_process.is_alive():
       self.mitmproxy_server_status_signal.emit('READY')
       return
+
+    # 托管浏览器会话快照（本次抓包是否自动拉起）+ 残留进程清扫（Job Object 兜底链）
+    self._managed_browser_session = is_managed_browser_enabled(self.work_dir)
+    if self._managed_browser_session:
+      sweep_orphans(get_profile_dir(self.work_dir))
 
     # 网络监听端口检查
     if is_local_port_occupied(self.catch_server_port):
@@ -649,6 +685,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
     if ready:
       self.mitmproxy_server_status_signal.emit('RUNNING')
+      # 托管浏览器在 ready 后拉起：mitmproxy 首启生成的 CA 此时必然已存在（SPKI pin 依赖）
+      if self._managed_browser_session:
+        self._launch_managed_browser()
       return
 
     # 启动失败：子进程已死 或 超时未就绪（仍 alive 的半死进程须终止防孤儿）
@@ -664,6 +703,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
 
   # 停止抓包服务（同步）
   def _stop_catch_server(self) -> None:
+    # 先关托管浏览器再停代理，避免浏览器指死代理的窗口期（幂等）
+    self._terminate_managed_browser()
+
     # 抓包服务未运行，跳过
     if self.mitmproxy_process is None or not self.mitmproxy_process.is_alive():
       self.mitmproxy_server_status_signal.emit('READY')
@@ -693,6 +735,84 @@ class MainWindow(QMainWindow, Ui_MainWindow):
   @create_thread
   def stop_catch_server(self) -> None:
     self._stop_catch_server()
+
+  # -----------------------------------
+  # 托管浏览器（发射器）：抓包会话的可拆卸客户端
+  # -----------------------------------
+
+  # 拉起托管浏览器（工作线程内执行；任何失败只降级提示，不挡抓包）
+  def _launch_managed_browser(self) -> None:
+    exe_path = detect_browser()
+    if exe_path is None:
+      APP_LOGGER.warning('未检测到 Chrome/Edge，托管浏览器拉起取消')
+      self.message_dialog_signal.emit('info', '托管浏览器', '未检测到 Chrome/Edge，抓包服务已启动，请手动配置代理！')
+      self.managed_browser_status_signal.emit('OFF')
+      return
+    profile_dir = get_profile_dir(self.work_dir)
+    # SPKI pin 免证书主路径；CA 缺失/解析失败回落整旗豁免（managed_browser_lib 内 warn）
+    spki_pin = resolve_spki_pin()
+    browser = ManagedBrowser(
+      exe_path=exe_path,
+      cmd=build_launch_cmd(exe_path, self.catch_server_port, profile_dir, spki_pin),
+      profile_dir=profile_dir,
+    )
+    if not browser.launch():
+      self.message_dialog_signal.emit('critical', '托管浏览器', '托管浏览器启动失败，抓包服务不受影响，请手动配置代理！')
+      self.managed_browser_status_signal.emit('OFF')
+      return
+    if self.mitmproxy_server_status != 'RUNNING':
+      # 拉起窗口期内抓包已被停止：立即收编防孤儿
+      browser.terminate()
+      self.managed_browser_status_signal.emit('OFF')
+      return
+    self._managed_browser = browser
+    self.managed_browser_status_signal.emit('RUNNING')
+    self._watch_managed_browser(browser)
+
+  # 托管浏览器退出监控：进程结束 → 状态迁移；引用比对只认当前实例（重开后老 watcher 回收不干扰）
+  @create_thread(daemon=True)
+  def _watch_managed_browser(self, browser: ManagedBrowser) -> None:
+    browser.wait_forever()
+    if self._managed_browser is browser:
+      APP_LOGGER.info('托管浏览器进程已退出')
+      self.managed_browser_status_signal.emit('EXITED')
+
+  # 关闭托管浏览器（幂等；先清引用再 terminate，watcher 回收时不误发 EXITED）
+  def _terminate_managed_browser(self) -> None:
+    browser = self._managed_browser
+    self._managed_browser = None
+    if browser is not None:
+      browser.terminate()
+    if self._managed_browser_status != 'OFF':
+      self.managed_browser_status_signal.emit('OFF')
+
+  # 托管浏览器状态变化
+  def managed_browser_status_change(self, text: str) -> None:
+    self._managed_browser_status = text
+    self._refresh_managed_browser_widgets()
+
+  # 托管浏览器控件可见性/使能矩阵：仅「会话开关开 + 抓包 RUNNING」时出现，重开仅 EXITED/OFF 可点
+  def _refresh_managed_browser_widgets(self) -> None:
+    show = self._managed_browser_session and self.mitmproxy_server_status == 'RUNNING'
+    self.managedBrowserStatusLabel.setVisible(show)
+    self.reopenManagedBrowserButton.setVisible(show)
+    if not show:
+      return
+    status_text = {
+      'RUNNING': '托管浏览器：运行中',
+      'EXITED': '托管浏览器：已关闭',
+      'STARTING': '托管浏览器：启动中…',
+    }.get(self._managed_browser_status, '托管浏览器：未启动')
+    self.managedBrowserStatusLabel.setText(status_text)
+    self.reopenManagedBrowserButton.setEnabled(self._managed_browser_status in ('EXITED', 'OFF'))
+
+  # 点击重开托管浏览器
+  @create_thread
+  def reopen_managed_browser_click(self) -> None:
+    if self.mitmproxy_server_status != 'RUNNING':
+      return
+    self.managed_browser_status_signal.emit('STARTING')
+    self._launch_managed_browser()
 
   # 更新下载详情
   def update_download_detail(self, detail: Dict[str, Any]) -> None:
@@ -988,6 +1108,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     elif self.mitmproxy_process is not None and self.mitmproxy_process.is_alive():
       self.cleanup_progress_signal.emit('正在清理抓包服务…')
       self._terminate_mitmproxy_process(reason='退出清理：检测到 mitmproxy 孤儿子进程仍在运行', timeout=5)
+    # 兜底：抓包进程已死但托管浏览器仍存活的边界（Job Object 之外的正常退出路径）
+    self._terminate_managed_browser()
     if self.server_status == 'RUNNING':
       self.cleanup_progress_signal.emit('正在清理 Mock 服务…')
       self._stop_server()

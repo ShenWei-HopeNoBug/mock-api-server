@@ -286,7 +286,16 @@ catchRow 追加：
 
 > 增量追加，不改正文。
 
-（待实施）
+### 2026-12-13 主体实施完成（§11 步骤 1–4）
+
+- **新模块**：`lib/managed_browser_lib.py`（~230 行）——`BROWSER_SPECS` Chrome→Edge 探测（注册表 App Paths + 标准目录）、`_file_exists` 间接层、`is_managed_browser_enabled` 严格 bool 校验、`find_mitmproxy_ca_cert`/`compute_spki_pin`/`resolve_spki_pin` 三级 CA 链路、`build_launch_cmd`（pin/整旗两态）、`sweep_orphans`（`--user-data-dir` + profile_dir 双命中过滤）、`ManagedBrowser`（Popen DEVNULL + Job Object 挂载失败降级 + terminate 幂等）
+- **类型/配置**：`MitmproxyConfig` + `managed_browser`；`work_file.py` default + `false`
+- **app.py**：`managed_browser_status_signal` + `_managed_browser`/`_managed_browser_session`/`_managed_browser_status` 三成员；`_start_catch_server` 前置快照 + 孤儿清扫、ready 后拉起；`_launch_managed_browser` 失败不挡抓包 + **拉起窗口期停止竞态收编**（launch 成功后复查 `mitmproxy_server_status`，非 RUNNING 即 terminate）；`_watch_managed_browser` daemon 线程 + 实例引用比对；`_terminate_managed_browser` 先清引用再杀防误发 EXITED；`_stop_catch_server`/`_terminate_mitmproxy_process`/`_cleanup_in_thread` 三路径接入；`_refresh_managed_browser_widgets` 可见性矩阵 + `reopen_managed_browser_click`
+- **UI**：两 `.ui` 改控件 → `pyside6-uic` 重生成（配置弹窗 520→560 加高 + checkbox/重置按钮 y=452 行；主面板 catchRow 状态 label + 重开按钮插 spacer 前）；样式片段核对：dialog `button_group` 补 `#resetManagedBrowserButton`，main_win 三态选择器补 `#reopenManagedBrowserButton`（QLabel 已被全局色覆盖）
+- **dialog**：`work_dir` 成员 + 回填/写回 + `reset_managed_browser`（目录缺失提示/确认/rmtree/文件锁占用报错）
+- **测试**：`tests/lib/test_managed_browser_lib.py` 23 例（探测四态/命令行两态/pin 三态/launch 成败/Job 降级/terminate 幂等/孤儿清扫过滤/开关校验矩阵）
+- **验证**：`ruff check .` 归零；`pytest` 全绿（期间 `test_mcp_server.py::test_name_like_filter` 出现一次 mtime 排序抖动，单测重跑即过，与本改动无关的既有 flaky）
+- **遗留**：真机冒烟矩阵（§13）待执行
 
 ## 15. 方案修正
 

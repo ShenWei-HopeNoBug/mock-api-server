@@ -121,7 +121,8 @@ window = qss('''
   #catchServerButton,
   #staticDownloadButton,
   #serverButton,
-  #mcpServerButton
+  #mcpServerButton,
+  #reopenManagedBrowserButton
   {
     color:$TEXT;
     background-color:$BTN_BG;
@@ -134,7 +135,8 @@ window = qss('''
   #catchServerButton:hover,
   #staticDownloadButton:hover,
   #serverButton:hover,
-  #mcpServerButton:hover
+  #mcpServerButton:hover,
+  #reopenManagedBrowserButton:hover
   {
     color:white;
     background-color:$HOVER_BG;
@@ -144,7 +146,8 @@ window = qss('''
   #catchServerButton:disabled,
   #staticDownloadButton:disabled,
   #serverButton:disabled,
-  #mcpServerButton:disabled
+  #mcpServerButton:disabled,
+  #reopenManagedBrowserButton:disabled
   {
     color:$DISABLED_TEXT;
     border:1px solid $DISABLED_BORDER;
