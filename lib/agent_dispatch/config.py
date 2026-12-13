@@ -59,6 +59,7 @@ def create_agent_dispatcher(rules: List[CaptureRule]) -> Optional[AgentDispatche
     return None
   dispatcher = AgentDispatcher(sinks=sinks, rule_sink_map=rule_sink_map)
   dispatcher.start()
+  APP_LOGGER.info('agent 投递装配完成：sinks=[{}]'.format('、'.join(sorted(sinks))))
   return dispatcher
 
 

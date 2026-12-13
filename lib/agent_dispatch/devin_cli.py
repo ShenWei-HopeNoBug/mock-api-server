@@ -155,6 +155,7 @@ class DevinCliSink:
   def _run(self) -> None:
     pending: List[CaptureEventPayload] = []
     error_retries = 0
+    locked = False
     while not self._stopping.is_set():
       if not pending:
         try:
@@ -166,11 +167,19 @@ class DevinCliSink:
       message = render_digest(pending) if len(pending) > 1 else render_prompt(pending[0])
       code, output = self._spawn(message)
       if code == 0:
+        APP_LOGGER.info(
+          'agent sink {} → {} 投递成功（{} 条）'.format(self.name, self.session_id, len(pending)))
         pending.clear()
         error_retries = 0
+        locked = False
         continue
       if self._is_locked(output):
         # session_locked：队首驻留无硬超时（实测静默期 ~15min），退避后重试
+        if not locked:
+          locked = True
+          APP_LOGGER.info(
+            'agent sink {} 目标会话被占用（session_locked），驻留每 {}s 重试'.format(
+              self.name, self.retry_seconds))
         self._stopping.wait(self.retry_seconds)
         continue
       error_retries += 1
