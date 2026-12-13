@@ -18,6 +18,7 @@
 | [capture-watch-trigger-plan](v0_1_7/capture/capture-watch-trigger-plan.md) | `lib/capture_rule_lib.py`（新增）/ `module/{capture_consumers,request_catch,asyncio_mitmproxy_server}.py` / `qt_win/{app,mitmproxy_config_dialog}.py` / `qt_ui` 两处重生成 / `app_types` / `config/work_file.py` / `tests` | `capture_record`/`capture_watch` 双开关 + `RuleMatchConsumer`（内置规则/cooldown）+ 事件 queue → 主进程 sink（log+徽章）；规则外置/事件表/推送 sinks 后置 | 已实施 |
 | [capture-consumers-package-refactor-plan](v0_1_7/capture/capture-consumers-package-refactor-plan.md) | `module/capture_consumers.py`（删）/ `lib/capture/` 包（新增六文件）/ `module/request_catch.py` / 两测试文件 import | 462 行单文件拆为 `lib/capture/` 包：dispatcher/constants 分层 + 三消费者各占一文件，`__init__` re-export 公共面；纯结构重构行为零变化 | 已实施 |
 | [capture-rule-lib-merge-plan](v0_1_7/capture/capture-rule-lib-merge-plan.md) | `lib/capture_rule_lib.py`（删）/ `lib/capture/rules.py`（增）/ `lib/capture/{__init__,rule_match}.py` / `module/request_catch.py` / `qt_win/app.py` / `app_types` / 测试归位 | 规则库迁入 `lib/capture/rules.py` 并入公共面，watch 域全部归拢；纯结构重构行为零变化 | 已实施 |
+| [capture-agent-sink-plan](v0_1_7/capture/capture-agent-sink-plan.md) | `lib/agent_dispatch/`（新增）/ `app_types` / `config/work_file.py` / `lib/capture/rules.py` / `qt_win/app.py` / `tests` | 首个投递 sink `devin_cli`：`devin -r -p` 注入 Desktop 本地会话（显式 sinks 名单 + per-sink 队列 + session_locked 驻留重试 + 解锁聚合）；webhook/outbox/持久化/GUI 后置 | 待实施 |
 
 ## v0_1_6/
 

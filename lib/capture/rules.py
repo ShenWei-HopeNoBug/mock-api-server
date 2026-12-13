@@ -21,8 +21,8 @@ BUILTIN_WATCH_RULES: List[CaptureRule] = [
     'enabled': True,
     'trigger': {
       'source': 'capture',
-      'method': [],
-      'url_pattern': r'/api/demo',
+      'method': ['POST'],
+      'url_pattern': r'www.dreamshopai.com/dreammirror-admin/user/v1/login',
       'response_status': 200,
     },
     'event': {
