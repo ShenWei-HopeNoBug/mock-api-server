@@ -47,9 +47,11 @@ class TestBuiltinWatchRules:
 
   def test_builtin_rule_matches_its_pattern(self):
     rule = BUILTIN_WATCH_RULES[0]
-    assert match_capture_rule(rule, 'GET', 'https://demo.example.com/api/demo', 200)
-    assert not match_capture_rule(rule, 'GET', 'https://demo.example.com/api/other', 200)
-    assert not match_capture_rule(rule, 'GET', 'https://demo.example.com/api/demo', 500)
+    hit_url = 'https://www.dreamshopai.com/dreammirror-admin/user/v1/login'
+    assert match_capture_rule(rule, 'POST', hit_url, 200)
+    assert not match_capture_rule(rule, 'GET', hit_url, 200)
+    assert not match_capture_rule(rule, 'POST', 'https://www.dreamshopai.com/other', 200)
+    assert not match_capture_rule(rule, 'POST', hit_url, 500)
 
 
 class TestMatchCaptureRule:

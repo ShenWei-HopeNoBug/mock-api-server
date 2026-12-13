@@ -106,7 +106,7 @@ class RuleEvent(TypedDict, total=False):
 class RuleDispatch(TypedDict, total=False):
   """事件投递策略"""
   cooldown_seconds: Union[int, float]  # 同 key 抑制窗口（秒）；窗口内命中只计数不 emit
-  # sinks 预留：投递目标列表（webhook/CLI/outbox），推送迭代引入
+  sinks: List[str]  # 投递目标名（BUILTIN_AGENT_SINKS 键）；缺省/空 = 不投递
 
 
 class CaptureRule(TypedDict, total=False):

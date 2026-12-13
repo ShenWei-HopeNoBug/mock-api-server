@@ -270,7 +270,8 @@ class TestCaptureSwitches:
     _write_config(tmp_work_dir, {'capture_record': False, 'capture_watch': True})
     rec = RequestRecorder(work_dir=tmp_work_dir, event_queue=q)
     try:
-      rec.response(make_flow('https://api.example.com/api/demo'))
+      rec.response(make_flow(
+        'https://www.dreamshopai.com/dreammirror-admin/user/v1/login', method='POST'))
       item = q.get_nowait()
       assert item['event_type'] == 'demo.hit'
       assert item['rule_id'] == 'builtin.demo.api'

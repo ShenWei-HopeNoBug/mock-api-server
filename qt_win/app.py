@@ -34,13 +34,14 @@ from app_types.mitmproxy_types import CaptureEventPayload, MitmproxyRunConfig
 from config.menu import EDIT, FILE, HELP
 from config.theme import qc
 from config.work_file import DEFAULT_WORK_DIR, STATIC_DIR
+from lib.agent_dispatch import AgentDispatcher, create_agent_dispatcher
 from lib.app_lib import (
   is_app_server_running,
   open_operation_manual_html,
   set_menu_config,
   set_menu_item_disabled,
 )
-from lib.capture import is_capture_watch_enabled
+from lib.capture import BUILTIN_WATCH_RULES, is_capture_watch_enabled
 from lib.db import MockDBCache
 from lib.decorate import create_thread, error_catch
 from lib.download_lib import download_server_static
@@ -198,6 +199,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     self._recent_events: deque = deque(maxlen=100)
     # watch 会话累计命中数（徽章文案用）
     self._watch_hit_count: int = 0
+    # watch 事件 agent 投递器（规则引用 sink 才装配；None = 管线不进场）
+    self._agent_dispatcher: Optional[AgentDispatcher] = None
     # 退出蒙层
     self._exit_overlay: Optional[QFrame] = None
     self._exit_tip_label: Optional[QLabel] = None
@@ -677,6 +680,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       self._watch_event_queue = Queue()
       self._watch_hit_count = 0
       self._recent_events.clear()
+      # agent 投递装配：无规则引用 sink / 无可用 sink 返回 None = 基建不进场
+      self._agent_dispatcher = create_agent_dispatcher(BUILTIN_WATCH_RULES)
 
     # 网络监听端口检查
     if is_local_port_occupied(self.catch_server_port):
@@ -917,6 +922,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     ))
     self._recent_events.append(item)
     self.watch_hit_signal.emit(item)
+    # agent 投递尾挂：dispatcher 未装配静默跳过；投递经 sink 队列异步消化，不回流主链路
+    if self._agent_dispatcher is not None:
+      self._agent_dispatcher.dispatch(item)
 
   # watch 命中槽（主线程）：累计计数 + 徽章文案更新
   def _on_watch_hit(self, item: CaptureEventPayload) -> None:
@@ -935,9 +943,13 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     else:
       self.watchHitStatusLabel.setText('监控中')
 
-  # 停 watch reader：置标志 + 排空 + 清引用（幂等；三条停抓包路径共用）
+  # 停 watch reader：置标志 + 停投递 + 排空 + 清引用（幂等；三条停抓包路径共用）
   def _stop_watch_reader(self) -> None:
     self._watch_reader_stop = True
+    # sink worker 先停：管线关闭后残余事件不再投递（投递是会话内基建）
+    if self._agent_dispatcher is not None:
+      self._agent_dispatcher.stop()
+      self._agent_dispatcher = None
     self._drain_watch_queue()
     self._watch_event_queue = None
     self._watch_session = False

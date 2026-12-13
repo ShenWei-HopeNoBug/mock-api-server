@@ -29,7 +29,7 @@ BUILTIN_WATCH_RULES: List[CaptureRule] = [
       'type': 'demo.hit',
       'description': '链路验证占位规则：命中即产事件，验证触发管线',
     },
-    'dispatch': {'cooldown_seconds': 10},
+    'dispatch': {'cooldown_seconds': 10, 'sinks': ['devin_inbox']},
   },
 ]
 
