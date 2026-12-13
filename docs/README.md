@@ -35,6 +35,7 @@
 | 文档 | 说明 |
 |---|---|
 | [PROJECT_REVIEW_REPORT](reports/PROJECT_REVIEW_REPORT.md) | 项目评审报告与复查记录（问题台账） |
+| [CAPTURE_WATCH_AGENT_DISPATCH_GAP_REVIEW](reports/CAPTURE_WATCH_AGENT_DISPATCH_GAP_REVIEW.md) | 抓包 watch 模式 × Devin 主动投递的完整化差距分析（改造清单台账） |
 
 ## discussions/ — 思维碰撞记录
 
