@@ -221,10 +221,20 @@ END_EVENT_DATA>>>
 
 > 增量追加，不改正文。
 
-（待填）
+- 类型层：`app_types/agent_dispatch_types.py` + `DevinCliSinkConfig`（type/session_id/workdir 必填语义 + devin_path/retry_seconds/queue_cap 可选回落）；`app_types/mitmproxy_types.py` `RuleDispatch` + `sinks: List[str]`。
+- `lib/capture/rules.py`：演示规则 `dispatch` + `'sinks': ['devin_inbox']`。
+- `lib/agent_dispatch/` 新包：
+  - `prompt.py`：`render_prompt`/`render_digest`，payload 全量包 `<<<EVENT_DATA>>>` 数据块 + 非指令明示，digest 为摘要行列表 + 末条完整块；
+  - `devin_cli.py` `DevinCliSink`：per-sink `queue.Queue(cap)` + daemon worker 串行 spawn `devin --respect-workspace-trust false -r <id> -p <msg>`（cwd=workdir，600s 硬杀）；exit0→下一条；输出含 `session_locked`/`already open in another process` → 队首驻留 `retry_seconds` 退避（无硬超时，驻留期 drain 并入待发，>1 自动聚合 digest）；其他失败 ≤3 次→丢弃+warn+计数；队列满丢最旧+节流 warn；`devin_path` 配置→PATH→Windsurf 常见安装位三级探测，全灭标 `available=False` 不起线程；runner 可注入供测试；
+  - `dispatcher.py` `AgentDispatcher`：装配期预提取 rule_id→sinks 映射，`dispatch(payload)` 名单路由 + 未装配/不可用 sink warn-once 跳过 + 多 sink 扇出；
+  - `config.py`：`BUILTIN_AGENT_SINKS` 硬编码 sink 集（`devin_inbox` → keen-innocent）+ `AGENT_DISPATCH_ENABLED` 总闸 + `create_agent_dispatcher(rules)` 装配（只实例化被引用 sink，必填缺失/类型不支持跳过，可选键非法回落默认 + warn）。
+- `qt_win/app.py`：watch 会话快照处 `create_agent_dispatcher(BUILTIN_WATCH_RULES)`；`_dispatch_watch_event` 尾挂 `dispatch(item)`；`_stop_watch_reader` 先停 dispatcher 再排空（幂等，三路径共用）。
+- 测试：`tests/lib/agent_dispatch/` 四文件 24 用例（模板字段/digest 形态；路由+扇出+未知 sink warn 节流+不可用跳过；worker exit0/locked 驻留重试/驻留期聚合/重试耗尽丢弃/超时计错/stop 幂等/队列上限丢最旧/不可用不起线程；装配总闸/未引用不实例化/必填校验/可选回落）；`tests/lib/capture/test_rules.py`、`tests/module/test_request_catch.py` 内置规则用例适配新演示规则（POST dreamshopai 登录端点）。
+- 验证：`ruff check` 归零；`pytest` 全量 410 用例通过（1 skip）。
 
 ## 14. 方案修正
 
 > 增量追加，不改正文。
 
-（待填）
+- 2026-12-13（实施期用户拍板）：sink 配置源由外置 `agent_sinks.json` 工作文件改为代码硬编码——`lib/agent_dispatch/config.py` `BUILTIN_AGENT_SINKS` 常量集 + `AGENT_DISPATCH_ENABLED` 总闸常量（`BUILTIN_WATCH_RULES` 同款「改配置=改代码重启」），先把链路跑通；`WORK_FILE_DICT`/`ConfigFileManager` 改动随之取消，外置 JSON 仍为后续迭代落点（config.py 头注已标注）。
+- 同批轻量偏离：§4.4 `AgentSinksConfig`/`PendingItem` 类型未建（无配置文件即无顶层结构；队列存原始 payload 已够 digest 全量字段）；`dispatch(payload)` 签名不带 sink_names——rule_id→sinks 映射在装配期预提取；§8「test_request_catch.py 不动」实际改了一处端到端用例（演示规则端点在立项前已换真实地址，用例同步适配）。
