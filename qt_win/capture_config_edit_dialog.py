@@ -4,9 +4,10 @@
 # 桥命名空间：/capture_event_type、/capture_rule、/agent_sink、/system（通用 pick_*）。
 # handler 均为 CaptureDB DAO 薄封装——写入边界校验在 DAO 层（拒写即错），
 # 本层只做 params→query 映射与结果回传；快照语义：改库后重启抓包生效。
+import threading
 from typing import Any, ClassVar, Dict, Optional
 
-from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, Qt, QThread, QTimer, QUrl
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -58,6 +59,8 @@ class CaptureConfigEditDialog(QDialog):
   @error_catch(error_msg='监控与投递配置弹窗初始化异常')
   def init(self) -> None:
     self.setWindowTitle('监控与投递配置')
+    # 生命周期对齐兄弟 webview 弹窗：parent=主窗口，关闭=hide 复用，退出经 _on_cleanup_done 拆解。
+    # 不设 WA_DeleteOnClose——会话中途销毁 QWebEngineView 的 GPU/IPC teardown 可挂 GUI 线程（假死）
     self.setWindowFlag(Qt.WindowMinMaxButtonsHint, True)
     webview_dialog_config: dict = get_webview_dialog_config()
     x0 = webview_dialog_config.get('x0')
@@ -143,8 +146,10 @@ class CaptureConfigEditDialog(QDialog):
 
     webview.loadFinished.connect(_on_load_finished)
 
-    # F12 打开内嵌 DevTools
+    # F12 打开内嵌 DevTools——两参 setParent 保留其 Window flag（仍是独立窗，
+    # 仅让父子链接管生命周期）：单参 setParent 会清 Window flag 降级为内嵌子控件
     self._devtools_view = setup_devtools(webview, self)
+    self._devtools_view.setParent(self, self._devtools_view.windowFlags())
 
     layout = QVBoxLayout()
     layout.setContentsMargins(0, 0, 0, 0)
@@ -269,21 +274,39 @@ class CaptureConfigEditDialog(QDialog):
 
   # ---- 通用系统能力（/system 命名空间与 capture 解耦，别的面板可复用） ----
 
+  # handler 跑在 bridge worker 线程：GUI 调用（QFileDialog）回 self 所在 GUI 线程同步执行，
+  # 非 GUI 线程创建模态窗在 Windows 上可死锁；invokeMethod 不收 callable，走 singleShot+Event
+  def _run_on_gui_thread(self, fn: Any) -> Any:
+    if QThread.currentThread() is self.thread():
+      return fn()
+    done = threading.Event()
+    holder: Dict[str, Any] = {}
+
+    def _wrap() -> None:
+      holder['result'] = fn()
+      done.set()
+
+    QTimer.singleShot(0, self, _wrap)
+    done.wait()
+    return holder.get('result')
+
   def _handle_pick_directory(self, params: Dict[str, Any]) -> Dict[str, Any]:
-    path = QFileDialog.getExistingDirectory(
-      self,
-      params.get('title') or '选择目录',
-      params.get('default') or '',
-    )
+    path = self._run_on_gui_thread(
+      lambda: QFileDialog.getExistingDirectory(
+        self,
+        params.get('title') or '选择目录',
+        params.get('default') or '',
+      ))
     return {'path': path or None}
 
   def _handle_pick_file(self, params: Dict[str, Any]) -> Dict[str, Any]:
-    path, _ = QFileDialog.getOpenFileName(
-      self,
-      params.get('title') or '选择文件',
-      params.get('default') or '',
-      params.get('filter') or '',
-    )
+    path = self._run_on_gui_thread(
+      lambda: QFileDialog.getOpenFileName(
+        self,
+        params.get('title') or '选择文件',
+        params.get('default') or '',
+        params.get('filter') or '',
+      )[0])
     return {'path': path or None}
 
   # 请求名称 → handler 映射（实体命名空间，动作作为路径末级）

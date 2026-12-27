@@ -75,6 +75,7 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
       self,
       work_dir: str = DEFAULT_WORK_DIR,
       app_sever_running_data: Optional[AppServerRunningData] = None,
+      main_window: Optional[QWidget] = None,
   ) -> None:
     super().__init__()
     # 当前配置文件地址
@@ -93,8 +94,8 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.work_dir: str = work_dir
     # APP_SERVER 运行数据（监控与投递配置 webview 弹窗的 base url 解析用）
     self.app_sever_running_data: Optional[AppServerRunningData] = app_sever_running_data
-    # 监控与投递配置弹窗引用（parent 链保活，show 非模态需 Python 侧持有防 GC）
-    self._capture_config_dialog = None
+    # 主窗口引用（webview 子弹窗的宿主锚点：webengine 视图须活到退出拆解路径）
+    self._main_window: Optional[QWidget] = main_window
     # http_path 编辑模组
     self.http_path_edit_weight: Optional[ListEditModule] = None
     # static_path 编辑模组
@@ -192,15 +193,22 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.captureWatchCheckBox.toggled.connect(self.agentDispatchCheckBox.setEnabled)
 
   # 打开「监控与投递配置」webview 弹窗（capture.db 三实体管理；watch 关也可预配置）
+  # 宿主锚定主窗口而非本弹窗：webview 视图活到退出经 _on_cleanup_done 有序拆解；
+  # 中途销毁 QWebEngineView 的 GPU/IPC teardown 在 Windows 可挂 GUI 线程（假死根因）。
+  # findChild 复用会话实例：关=hide 后再开复弹，不重复建窗
   def open_capture_config_edit(self) -> None:
-    dialog = CaptureConfigEditDialog(
-      parent=self,
-      work_dir=self.work_dir,
-      app_sever_running_data=self.app_sever_running_data,
-    )
-    dialog.setWindowModality(Qt.WindowModal)
+    anchor = self._main_window or self
+    dialog = anchor.findChild(CaptureConfigEditDialog)
+    if dialog is None:
+      dialog = CaptureConfigEditDialog(
+        parent=anchor,
+        work_dir=self.work_dir,
+        app_sever_running_data=self.app_sever_running_data,
+      )
+      dialog.setWindowModality(Qt.WindowModal)
     dialog.show()
-    self._capture_config_dialog = dialog
+    dialog.raise_()
+    dialog.activateWindow()
 
   # 录制订阅控件置灰矩阵：录制关闭时其名下控件（过滤条件/边抓边存/阈值）一并禁用
   def _refresh_record_widgets(self) -> None:

@@ -281,6 +281,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       mitmproxy_config_dialog = MitmproxyConfigDialog(
         work_dir=self.work_dir,
         app_sever_running_data=self.app_sever_running_data,
+        main_window=self,
       )
       mitmproxy_config_dialog.exec()
 
