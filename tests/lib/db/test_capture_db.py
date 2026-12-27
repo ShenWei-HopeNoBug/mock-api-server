@@ -1,0 +1,367 @@
+# -*- coding: utf-8 -*-
+import pytest
+
+from app_types.agent_dispatch_types import DevinCliSinkConfig
+from app_types.mitmproxy_types import CaptureRule
+from config.enum.BIZ_CODE import (
+  BIZ_CONSTRAINT_VIOLATION,
+  BIZ_DATA_NOT_FOUND,
+  BIZ_PARAM_INVALID,
+  BIZ_SUCCESS,
+)
+from lib.db.capture_db import (
+  validate_agent_sink,
+  validate_capture_rule,
+  validate_event_type,
+)
+
+
+def _etype(code='order.paid', **kw):
+  base = {'code': code, 'name': '订单支付', 'description': '支付完成事件'}
+  base.update(kw)
+  return base
+
+
+def _sink(**kw) -> DevinCliSinkConfig:
+  base: DevinCliSinkConfig = {
+    'type': 'devin_cli', 'session_id': 'sess-1', 'workdir': r'B:\work',
+    'devin_path': '', 'retry_seconds': 120, 'queue_cap': 50,
+  }
+  base.update(kw)
+  return base
+
+
+def _rule(rule_id='rule.demo', **kw) -> CaptureRule:
+  base: CaptureRule = {
+    'id': rule_id, 'name': '演示规则', 'enabled': True,
+    'trigger': {'source': 'capture', 'method': ['POST'], 'url_pattern': r'api/order/pay', 'response_status': 200},
+    'event': {'type': 'order.paid', 'description': '命中即通知'},
+    'dispatch': {'cooldown_seconds': 10, 'sinks': []},
+  }
+  base.update(kw)
+  return base
+
+
+def _ready(capture_db):
+  """建库就绪态：注册类型 + 一个 sink"""
+  capture_db.upsert_event_type(_etype())
+  capture_db.upsert_sink('devin_inbox', _sink())
+
+
+# -------------------
+# 库基建
+# -------------------
+
+def test_fresh_db_schema_version(capture_db):
+  assert capture_db._conn.execute('PRAGMA user_version').fetchone()[0] == 1
+
+
+def test_foreign_keys_enabled(capture_db):
+  assert capture_db._conn.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+
+
+# -------------------
+# 事件类型词表
+# -------------------
+
+def test_event_type_upsert_and_get(capture_db):
+  assert capture_db.upsert_event_type(_etype())['status_code'] == BIZ_SUCCESS
+  t = capture_db.get_event_type('order.paid')
+  assert t['name'] == '订单支付' and t['enabled'] is True
+
+
+def test_event_type_upsert_update(capture_db):
+  capture_db.upsert_event_type(_etype())
+  capture_db.upsert_event_type(_etype(name='改名', enabled=False))
+  t = capture_db.get_event_type('order.paid')
+  assert t['name'] == '改名' and t['enabled'] is False
+
+
+def test_event_type_list_enabled_only(capture_db):
+  capture_db.upsert_event_type(_etype('a.on'))
+  capture_db.upsert_event_type(_etype('b.off', enabled=False))
+  assert {t['code'] for t in capture_db.list_event_types()} == {'a.on', 'b.off'}
+  assert {t['code'] for t in capture_db.list_event_types(enabled_only=True)} == {'a.on'}
+
+
+def test_event_type_bad_code_rejected(capture_db):
+  assert capture_db.upsert_event_type(_etype(code='1bad'))['status_code'] == BIZ_PARAM_INVALID
+  assert capture_db.upsert_event_type(_etype(code=''))['status_code'] == BIZ_PARAM_INVALID
+
+
+def test_event_type_bad_enabled_rejected(capture_db):
+  assert capture_db.upsert_event_type(_etype(enabled='yes'))['status_code'] == BIZ_PARAM_INVALID
+
+
+def test_event_type_delete(capture_db):
+  capture_db.upsert_event_type(_etype())
+  assert capture_db.delete_event_type('order.paid')['status_code'] == BIZ_SUCCESS
+  assert capture_db.get_event_type('order.paid') is None
+
+
+def test_event_type_delete_not_found(capture_db):
+  assert capture_db.delete_event_type('none')['status_code'] == BIZ_DATA_NOT_FOUND
+
+
+def test_event_type_delete_restricted_by_rule(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule())
+  r = capture_db.delete_event_type('order.paid')
+  assert r['status_code'] == BIZ_CONSTRAINT_VIOLATION
+  assert '引用' in r['status_msg']
+
+
+def test_event_type_code_rename_cascades(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule())
+  capture_db._conn.execute("UPDATE capture_event_type SET code='order.done' WHERE code='order.paid'")
+  assert capture_db.get_rule('rule.demo')['event']['type'] == 'order.done'
+
+
+# -------------------
+# 规则
+# -------------------
+
+def test_rule_round_trip(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule())
+  r = capture_db.get_rule('rule.demo')
+  assert r['name'] == '演示规则' and r['enabled'] is True
+  assert r['trigger'] == {
+    'source': 'capture', 'url_pattern': r'api/order/pay',
+    'method': ['POST'], 'response_status': [200]}
+  assert r['event'] == {'type': 'order.paid', 'description': '命中即通知'}
+  assert r['dispatch'] == {'cooldown_seconds': 10.0, 'sinks': []}
+
+
+def test_rule_upsert_rejects_unregistered_type(capture_db):
+  _ready(capture_db)
+  capture_db.delete_event_type('order.paid')
+  r = capture_db.upsert_rule(_rule())
+  assert r['status_code'] == BIZ_DATA_NOT_FOUND
+  assert '未注册' in r['status_msg']
+
+
+def test_rule_upsert_rejects_missing_sink(capture_db):
+  _ready(capture_db)
+  r = capture_db.upsert_rule(_rule(dispatch={'sinks': ['ghost_sink']}))
+  assert r['status_code'] == BIZ_DATA_NOT_FOUND
+  assert 'ghost_sink' in r['status_msg']
+
+
+def test_rule_binds_sinks_sorted(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_sink('a_sink', _sink())
+  capture_db.upsert_rule(_rule(dispatch={'sinks': ['devin_inbox', 'a_sink']}))
+  # 集合语义：读回按 code 排序
+  assert capture_db.get_rule('rule.demo')['dispatch']['sinks'] == ['a_sink', 'devin_inbox']
+
+
+def test_rule_rebind_replaces_sinks(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule(dispatch={'sinks': ['devin_inbox']}))
+  capture_db.upsert_rule(_rule(dispatch={'sinks': []}))
+  assert capture_db.get_rule('rule.demo')['dispatch']['sinks'] == []
+
+
+def test_rule_duplicate_sink_binding_rejected(capture_db):
+  _ready(capture_db)
+  r = capture_db.upsert_rule(_rule(dispatch={'sinks': ['devin_inbox', 'devin_inbox']}))
+  assert r['status_code'] == BIZ_CONSTRAINT_VIOLATION
+
+
+def test_rule_list_enabled_only(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule('r.on'))
+  capture_db.upsert_rule(_rule('r.off', enabled=False))
+  assert {r['id'] for r in capture_db.list_rules()} == {'r.on', 'r.off'}
+  assert {r['id'] for r in capture_db.list_rules(enabled_only=True)} == {'r.on'}
+
+
+def test_rule_empty_description_falls_back_to_type(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule(event={'type': 'order.paid', 'description': ''}))
+  assert capture_db.get_rule('rule.demo')['event']['description'] == '支付完成事件'
+
+
+def test_rule_delete_cascades_bindings(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule(dispatch={'sinks': ['devin_inbox']}))
+  assert capture_db.delete_rule('rule.demo')['status_code'] == BIZ_SUCCESS
+  assert capture_db._conn.execute(
+    "SELECT COUNT(*) FROM rule_sink WHERE rule_id='rule.demo'").fetchone()[0] == 0
+
+
+def test_rule_delete_not_found(capture_db):
+  assert capture_db.delete_rule('ghost')['status_code'] == BIZ_DATA_NOT_FOUND
+
+
+def test_rule_status_normalizes_to_list(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule(trigger={'url_pattern': 'x', 'response_status': 200}))
+  assert capture_db.get_rule('rule.demo')['trigger']['response_status'] == [200]
+  capture_db.upsert_rule(_rule(trigger={'url_pattern': 'x', 'response_status': [200, 404]}))
+  assert capture_db.get_rule('rule.demo')['trigger']['response_status'] == [200, 404]
+
+
+def test_rule_status_nxx_rejected(capture_db):
+  _ready(capture_db)
+  r = capture_db.upsert_rule(_rule(trigger={'url_pattern': 'x', 'response_status': '2xx'}))
+  assert r['status_code'] == BIZ_PARAM_INVALID
+
+
+def test_rule_optional_fields_default(capture_db):
+  _ready(capture_db)
+  minimal: CaptureRule = {'id': 'rule.min', 'trigger': {'url_pattern': 'x'}, 'event': {'type': 'order.paid'}}
+  assert capture_db.upsert_rule(minimal)['status_code'] == BIZ_SUCCESS
+  r = capture_db.get_rule('rule.min')
+  assert r['trigger']['method'] == [] and r['trigger']['response_status'] == []
+  assert r['dispatch']['cooldown_seconds'] == 0 and r['dispatch']['sinks'] == []
+
+
+def test_rule_bad_json_column_warn_skip(capture_db, caplog):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule())
+  capture_db._conn.execute(
+    "UPDATE capture_rule SET trigger_method='{bad' WHERE id='rule.demo'")
+  assert capture_db.get_rule('rule.demo')['trigger']['method'] == []
+
+
+# -------------------
+# 规则校验函数（写边界）
+# -------------------
+
+@pytest.mark.parametrize('kw', [
+  {'id': ''}, {'id': '中文'}, {'enabled': 'yes'}, {'name': 1},
+])
+def test_validate_rule_top_fields(kw):
+  assert validate_capture_rule(_rule(**kw)) is not None
+
+
+@pytest.mark.parametrize('trigger', [
+  {'url_pattern': ''},
+  {'url_pattern': '([bad'},
+  {'url_pattern': 'x', 'source': 'timer'},
+  {'url_pattern': 'x', 'method': 'POST'},
+  {'url_pattern': 'x', 'method': ['']},
+  {'url_pattern': 'x', 'response_status': True},
+  {'url_pattern': 'x', 'response_status': 99},
+])
+def test_validate_rule_trigger(trigger):
+  assert validate_capture_rule(_rule(trigger=trigger)) is not None
+
+
+@pytest.mark.parametrize('dispatch', [
+  {'cooldown_seconds': -1}, {'cooldown_seconds': True}, {'sinks': 'x'}, {'sinks': ['']},
+])
+def test_validate_rule_dispatch(dispatch):
+  assert validate_capture_rule(_rule(dispatch=dispatch)) is not None
+
+
+def test_validate_rule_missing_event_type():
+  assert validate_capture_rule(_rule(event={'type': ''})) is not None
+
+
+# -------------------
+# sink
+# -------------------
+
+def test_sink_round_trip(capture_db):
+  capture_db.upsert_sink('devin_inbox', _sink())
+  s = capture_db.get_sink('devin_inbox')
+  assert s['type'] == 'devin_cli' and s['session_id'] == 'sess-1'
+  assert s['retry_seconds'] == 120 and s['queue_cap'] == 50 and s['enabled'] is True
+
+
+def test_sink_list_keyed_by_code(capture_db):
+  capture_db.upsert_sink('b', _sink())
+  capture_db.upsert_sink('a', _sink(enabled=False))
+  sinks = capture_db.list_sinks()
+  assert list(sinks.keys()) == ['a', 'b']
+  assert {k for k in capture_db.list_sinks(enabled_only=True)} == {'b'}
+
+
+def test_sink_update_preserves_binding(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule(dispatch={'sinks': ['devin_inbox']}))
+  capture_db.upsert_sink('devin_inbox', _sink(session_id='sess-2'))
+  assert capture_db.get_rule('rule.demo')['dispatch']['sinks'] == ['devin_inbox']
+  assert capture_db.get_sink('devin_inbox')['session_id'] == 'sess-2'
+
+
+def test_sink_delete_unbinds_rules(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule(dispatch={'sinks': ['devin_inbox']}))
+  assert capture_db.delete_sink('devin_inbox')['status_code'] == BIZ_SUCCESS
+  assert capture_db.get_rule('rule.demo')['dispatch']['sinks'] == []
+  # 类型参数行随删
+  assert capture_db._conn.execute(
+    "SELECT COUNT(*) FROM agent_sink_devin_cli WHERE code='devin_inbox'").fetchone()[0] == 0
+
+
+def test_sink_rename_cascades(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule(dispatch={'sinks': ['devin_inbox']}))
+  assert capture_db.rename_sink('devin_inbox', 'new_inbox')['status_code'] == BIZ_SUCCESS
+  assert capture_db.get_sink('devin_inbox') is None
+  assert capture_db.get_sink('new_inbox')['session_id'] == 'sess-1'
+  assert capture_db.get_rule('rule.demo')['dispatch']['sinks'] == ['new_inbox']
+
+
+def test_sink_rename_to_existing_rejected(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_sink('other', _sink())
+  assert capture_db.rename_sink('devin_inbox', 'other')['status_code'] == BIZ_CONSTRAINT_VIOLATION
+
+
+def test_sink_rename_not_found(capture_db):
+  assert capture_db.rename_sink('ghost', 'new')['status_code'] == BIZ_DATA_NOT_FOUND
+
+
+def test_sink_unknown_type_row_warn_skip(capture_db, caplog):
+  # 直接 SQL 塞入未知类型行（前向兼容：读侧跳过而非炸）
+  capture_db._conn.execute(
+    "INSERT INTO agent_sink (code, type) VALUES ('wh', 'webhook')")
+  assert 'wh' not in capture_db.list_sinks()
+
+
+def test_sink_required_fields(capture_db):
+  assert capture_db.upsert_sink('s', _sink(session_id=''))['status_code'] == BIZ_PARAM_INVALID
+  assert capture_db.upsert_sink('s', _sink(workdir=''))['status_code'] == BIZ_PARAM_INVALID
+  assert capture_db.upsert_sink('s', _sink(type='webhook'))['status_code'] == BIZ_PARAM_INVALID
+
+
+@pytest.mark.parametrize('cfg', [
+  {'retry_seconds': 0}, {'retry_seconds': 'x'}, {'queue_cap': -1}, {'queue_cap': True},
+])
+def test_validate_sink_numeric_fields(cfg):
+  assert validate_agent_sink('s', _sink(**cfg)) is not None
+
+
+def test_validate_sink_bad_code():
+  assert validate_agent_sink('', _sink()) is not None
+  assert validate_agent_sink('1x', _sink()) is not None
+
+
+# -------------------
+# 校验函数直测
+# -------------------
+
+def test_validate_event_type_ok():
+  assert validate_event_type(_etype()) is None
+
+
+def test_validate_rule_ok():
+  assert validate_capture_rule(_rule()) is None
+
+
+def test_validate_sink_ok():
+  assert validate_agent_sink('devin_inbox', _sink()) is None
+
+
+def test_closed_db_noop(capture_db):
+  capture_db.close()
+  assert capture_db.list_rules() == []
+  assert capture_db.get_rule('x') is None
+  r = capture_db.upsert_event_type(_etype())
+  assert r['status_code'] != BIZ_SUCCESS

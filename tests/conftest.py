@@ -2,7 +2,7 @@
 import pytest
 from flask import Flask
 
-from lib.db import MockDBCache
+from lib.db import CaptureDBCache, MockDBCache
 from lib.server_lib import MockRequestHandler, ThreadSafeLRUCache
 from lib.utils_lib import create_md5
 
@@ -21,6 +21,14 @@ def mock_db(tmp_work_dir):
   db = MockDBCache.get(tmp_work_dir)
   yield db
   MockDBCache.close_all()
+
+
+@pytest.fixture()
+def capture_db(tmp_work_dir):
+  """tmp work_dir 下的 CaptureDB；teardown 必须清掉类级 _cache 避免测试间串库"""
+  db = CaptureDBCache.get(tmp_work_dir)
+  yield db
+  CaptureDBCache.close_all()
 
 
 @pytest.fixture()

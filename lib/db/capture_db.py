@@ -1,0 +1,436 @@
+# -*- coding: utf-8 -*-
+# watch 域配置库 capture.db 数据访问层：事件类型词表 / 规则 / sink 的 CRUD + 行↔dict 转换
+#
+# 分层约定：
+# - 写入边界校验收敛在本层（拒写即错 > 读时跳过），规则/sink 的领域校验函数同为模块级导出，
+#   供 DAO 与未来 MCP/UI 调用方共用；读侧 json.loads 坏行 warn-skip 防手改库。
+# - 存储契约（五表范式化）与传输契约（CaptureRule/DevinCliSinkConfig TypedDict）经本层解耦，
+#   调用方只与 dict 打交道。
+# - 本模块不反向依赖 lib.capture / lib.agent_dispatch（DAO 属存储层，只收 app_types 契约）。
+import json
+import re
+import sqlite3
+from typing import Any, Dict, List, Optional
+
+from app_types.agent_dispatch_types import DevinCliSinkConfig
+from app_types.db_types import OperationResult
+from app_types.mitmproxy_types import CaptureRule
+from config.enum.BIZ_CODE import (
+  BIZ_CONSTRAINT_VIOLATION,
+  BIZ_DATA_NOT_FOUND,
+  BIZ_DB_ERROR,
+  BIZ_PARAM_INVALID,
+  BIZ_UNKNOWN_ERROR,
+)
+from lib.logger_lib import DB_LOGGER
+
+from .base import BaseSQLiteDB
+from .utils import _ensure_open, _fail, _ok
+
+# code 形态：字母开头 + 字母/数字/_/./-（'order.paid'/'devin_inbox'/'builtin.demo.api' 同款枚举形态）
+CODE_PATTERN = re.compile(r'^[a-zA-Z][a-zA-Z0-9_.\-]*$')
+
+# 当前支持的触发源与 sink 执行体类型（未知值写时拒绝；读取侧类型未知 warn-skip 前向兼容）
+SUPPORTED_TRIGGER_SOURCES = {'capture'}
+SUPPORTED_SINK_TYPES = {'devin_cli'}
+
+_UPSERT_TIMESTAMP_SQL = "strftime('%Y-%m-%d %H:%M:%f','now','localtime')"
+
+
+# -------------------
+# 写入边界校验（拒写即错；返回错误描述，None = 通过）
+# -------------------
+
+# 事件类型词表行校验：code 必填合规，enabled 严格 bool
+def validate_event_type(record: Dict[str, Any]) -> Optional[str]:
+  code = record.get('code')
+  if not code or not isinstance(code, str) or not CODE_PATTERN.match(code):
+    return f'事件类型 code 非法（{code}），须字母开头由字母/数字/_/./-组成'
+  enabled = record.get('enabled')
+  if enabled is not None and not isinstance(enabled, bool):
+    return f'事件类型 enabled 非法（{enabled}），须为 bool'
+  return None
+
+
+# 规则校验：id/url_pattern/event.type 必填；trigger/dispatch 字段形态逐项约束
+def validate_capture_rule(rule: CaptureRule) -> Optional[str]:
+  rule_id = rule.get('id')
+  if not rule_id or not isinstance(rule_id, str) or not CODE_PATTERN.match(rule_id):
+    return f'规则 id 非法（{rule_id}），须字母开头由字母/数字/_/./-组成'
+  if 'name' in rule and not isinstance(rule.get('name'), str):
+    return f'规则 name 非法（{rule.get("name")}），须为字符串'
+  if 'enabled' in rule and not isinstance(rule.get('enabled'), bool):
+    return f'规则 enabled 非法（{rule.get("enabled")}），须为 bool'
+
+  trigger = rule.get('trigger') or {}
+  source = trigger.get('source', 'capture')
+  if not isinstance(source, str) or source not in SUPPORTED_TRIGGER_SOURCES:
+    return f'触发源非法（{source}），当前仅支持 {sorted(SUPPORTED_TRIGGER_SOURCES)}'
+  url_pattern = trigger.get('url_pattern')
+  if not url_pattern or not isinstance(url_pattern, str):
+    return 'trigger.url_pattern 必填（url 正则）'
+  try:
+    re.compile(url_pattern)
+  except re.error as e:
+    return f'trigger.url_pattern 正则不可编译（{url_pattern}）：{e}'
+  method = trigger.get('method', [])
+  if not isinstance(method, list) or any(not isinstance(m, str) or not m for m in method):
+    return f'trigger.method 非法（{method}），须为非空字符串数组'
+  err = _validate_response_status(trigger.get('response_status'))
+  if err:
+    return err
+
+  event = rule.get('event') or {}
+  event_type = event.get('type')
+  if not event_type or not isinstance(event_type, str):
+    return 'event.type 必填（须为已注册事件类型 code）'
+  if 'description' in event and not isinstance(event.get('description'), str):
+    return f'event.description 非法（{event.get("description")}），须为字符串'
+
+  dispatch = rule.get('dispatch') or {}
+  cooldown = dispatch.get('cooldown_seconds', 0)
+  if isinstance(cooldown, bool) or not isinstance(cooldown, (int, float)) or cooldown < 0:
+    return f'dispatch.cooldown_seconds 非法（{cooldown}），须为非负数值'
+  sinks = dispatch.get('sinks', [])
+  if not isinstance(sinks, list) or any(not isinstance(s, str) or not s for s in sinks):
+    return f'dispatch.sinks 非法（{sinks}），须为非空字符串数组'
+  return None
+
+
+# response_status 谓词：int | List[int]（'Nxx' 通配形态已下线，拒写）
+def _validate_response_status(value: Any) -> Optional[str]:
+  if value is None:
+    return None
+  items = [value] if isinstance(value, int) and not isinstance(value, bool) else value
+  if not isinstance(items, list) or not items:
+    return f'trigger.response_status 非法（{value}），须为 int 或非空 int 数组'
+  for s in items:
+    if isinstance(s, bool) or not isinstance(s, int) or not 100 <= s <= 599:
+      return f'trigger.response_status 元素非法（{s}），须为 100-599 的 int'
+  return None
+
+
+# sink 校验：code 必填合规 + 类型判别 + 类型必填字段
+def validate_agent_sink(code: str, config: DevinCliSinkConfig) -> Optional[str]:
+  if not code or not isinstance(code, str) or not CODE_PATTERN.match(code):
+    return f'sink code 非法（{code}），须字母开头由字母/数字/_/./-组成'
+  if 'enabled' in config and not isinstance(config.get('enabled'), bool):
+    return f'sink enabled 非法（{config.get("enabled")}），须为 bool'
+  sink_type = config.get('type')
+  if sink_type not in SUPPORTED_SINK_TYPES:
+    return f'sink type 非法（{sink_type}），当前仅支持 {sorted(SUPPORTED_SINK_TYPES)}'
+  if sink_type == 'devin_cli':
+    if not config.get('session_id') or not isinstance(config.get('session_id'), str):
+      return 'devin_cli sink 缺 session_id（目标会话须 Desktop 亲生）'
+    if not config.get('workdir') or not isinstance(config.get('workdir'), str):
+      return 'devin_cli sink 缺 workdir（spawn cwd = agent 作业目录）'
+    devin_path = config.get('devin_path', '')
+    if not isinstance(devin_path, str):
+      return f'devin_path 非法（{devin_path}），须为字符串'
+    retry_seconds = config.get('retry_seconds', 120)
+    if isinstance(retry_seconds, bool) or not isinstance(retry_seconds, (int, float)) or retry_seconds <= 0:
+      return f'retry_seconds 非法（{retry_seconds}），须为正数'
+    queue_cap = config.get('queue_cap', 50)
+    if isinstance(queue_cap, bool) or not isinstance(queue_cap, int) or queue_cap <= 0:
+      return f'queue_cap 非法（{queue_cap}），须为正整数'
+  return None
+
+
+class CaptureDB(BaseSQLiteDB):
+  """
+  capture.db 数据访问层：watch 域配置（事件类型词表 / 规则 / sink）CRUD
+
+  快照语义：装配侧（app.py）在抓包启动时读取，运行中改库不影响进行中会话，
+  重启抓包生效（与 mock 数据 CRUD 的 requires_restart 同构）。
+  """
+
+  _schema_version = 1
+  _schema_package = 'schema.capture'
+
+  def __init__(self, db_path: str):
+    super().__init__(db_path)
+    # FK 约束与级联生效开关（连接级，每次建连须设）：只开本库不进基类，
+    # 防 MockDB 存量声明 FK 突启动 enforcement 影响既有写入
+    self._conn.execute('PRAGMA foreign_keys=ON')
+
+  # -------------------
+  # 事件类型词表
+  # -------------------
+
+  @staticmethod
+  def _event_type_row(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+      'code': row[0], 'name': row[1], 'description': row[2],
+      'enabled': bool(row[3]), 'created_at': row[4], 'updated_at': row[5],
+    }
+
+  @_ensure_open(default=[])
+  def list_event_types(self, enabled_only: bool = False) -> List[Dict[str, Any]]:
+    sql = 'SELECT code,name,description,enabled,created_at,updated_at FROM capture_event_type'
+    if enabled_only:
+      sql += ' WHERE enabled=1'
+    rows = self._conn.execute(f'{sql} ORDER BY code').fetchall()
+    return [self._event_type_row(r) for r in rows]
+
+  @_ensure_open(default=None)
+  def get_event_type(self, code: str) -> Optional[Dict[str, Any]]:
+    row = self._conn.execute(
+      'SELECT code,name,description,enabled,created_at,updated_at FROM capture_event_type WHERE code=?',
+      (code,)).fetchone()
+    return self._event_type_row(row) if row else None
+
+  @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '写入失败'))
+  def upsert_event_type(self, record: Dict[str, Any]) -> OperationResult:
+    err = validate_event_type(record)
+    if err:
+      return _fail(BIZ_PARAM_INVALID, err)
+    try:
+      with self._transaction() as conn:
+        conn.execute(
+          f'''INSERT INTO capture_event_type (code, name, description, enabled)
+              VALUES (?, ?, ?, ?)
+              ON CONFLICT(code) DO UPDATE SET
+                name=excluded.name, description=excluded.description,
+                enabled=excluded.enabled, updated_at={_UPSERT_TIMESTAMP_SQL}''',
+          (record['code'], record.get('name', ''), record.get('description', ''),
+           1 if record.get('enabled', True) else 0))
+      return _ok()
+    except Exception as e:
+      return _fail(BIZ_DB_ERROR, f'数据库操作失败: {e}')
+
+  @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '删除失败'))
+  def delete_event_type(self, code: str) -> OperationResult:
+    """删除事件类型；被规则引用即拒删（RESTRICT 语义先于 FK 翻友好错）"""
+    with self._lock:
+      ref_count = self._conn.execute(
+        'SELECT COUNT(*) FROM capture_rule WHERE event_type=?', (code,)).fetchone()[0]
+      if ref_count:
+        return _fail(
+          BIZ_CONSTRAINT_VIOLATION,
+          f'事件类型 {code} 被 {ref_count} 条规则引用，先解引用再删除')
+      cur = self._conn.execute('DELETE FROM capture_event_type WHERE code=?', (code,))
+      if cur.rowcount == 0:
+        return _fail(BIZ_DATA_NOT_FOUND, f'事件类型不存在: {code}')
+      return _ok()
+
+  # -------------------
+  # 规则（行 ↔ CaptureRule dict 组装）
+  # -------------------
+
+  # 规则基础行（含词表 JOIN 取描述回落）；sinks 名单按 rule_sink 逐行查（集合语义按 code 排序）
+  def _rule_rows(self, where: str = '', params: tuple = ()) -> List[CaptureRule]:
+    rows = self._conn.execute(
+      f'''SELECT r.id, r.name, r.enabled, r.trigger_source, r.trigger_url_pattern,
+                 r.trigger_method, r.trigger_response_status, r.event_type,
+                 COALESCE(NULLIF(r.event_description, ''), t.description) AS event_description,
+                 r.dispatch_cooldown_seconds
+          FROM capture_rule r LEFT JOIN capture_event_type t ON t.code = r.event_type
+          {where} ORDER BY r.id''', params).fetchall()
+    result: List[CaptureRule] = []
+    for r in rows:
+      sinks = [s[0] for s in self._conn.execute(
+        'SELECT sink_code FROM rule_sink WHERE rule_id=? ORDER BY sink_code', (r[0],)).fetchall()]
+      result.append({
+        'id': r[0],
+        'name': r[1],
+        'enabled': bool(r[2]),
+        'trigger': {
+          'source': r[3],
+          'url_pattern': r[4],
+          'method': self._json_list(r[5], r[0], 'trigger_method'),
+          'response_status': self._json_list(r[6], r[0], 'trigger_response_status'),
+        },
+        'event': {'type': r[7], 'description': r[8]},
+        'dispatch': {'cooldown_seconds': r[9], 'sinks': sinks},
+      })
+    return result
+
+  # JSON 数组列解码：坏行 warn + 空数组兜底（防手改库）
+  @staticmethod
+  def _json_list(raw: str, rule_id: str, column: str) -> list:
+    try:
+      parsed = json.loads(raw or '[]')
+      return parsed if isinstance(parsed, list) else []
+    except (json.JSONDecodeError, TypeError):
+      DB_LOGGER.warning(f'规则 {rule_id} 列 {column} JSON 损坏（{raw}），按空数组处理')
+      return []
+
+  @_ensure_open(default=[])
+  def list_rules(self, enabled_only: bool = False) -> List[CaptureRule]:
+    return self._rule_rows('WHERE r.enabled=1' if enabled_only else '')
+
+  @_ensure_open(default=None)
+  def get_rule(self, rule_id: str) -> Optional[CaptureRule]:
+    rows = self._rule_rows('WHERE r.id=?', (rule_id,))
+    return rows[0] if rows else None
+
+  @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '写入失败'))
+  def upsert_rule(self, rule: CaptureRule) -> OperationResult:
+    """规则 upsert：主表行 + rule_sink 整组重建，一个事务包住"""
+    err = validate_capture_rule(rule)
+    if err:
+      return _fail(BIZ_PARAM_INVALID, err)
+    rule_id = rule['id']
+    trigger = rule.get('trigger') or {}
+    event = rule.get('event') or {}
+    dispatch = rule.get('dispatch') or {}
+    event_type = event.get('type', '')
+    sinks = dispatch.get('sinks') or []
+
+    with self._lock:
+      if not self._conn.execute(
+          'SELECT 1 FROM capture_event_type WHERE code=?', (event_type,)).fetchone():
+        return _fail(BIZ_DATA_NOT_FOUND, f'事件类型 {event_type} 未注册，请先 upsert_event_type')
+      missing = self._missing_sink_codes(sinks)
+      if missing:
+        return _fail(BIZ_DATA_NOT_FOUND, f'绑定的 sink 不存在: {missing}')
+
+    # 谓词归一：int → [i]，list → 原样；method 同理只收 list
+    status = trigger.get('response_status')
+    status_list = [status] if isinstance(status, int) and not isinstance(status, bool) else (status or [])
+    method_list = trigger.get('method') or []
+
+    try:
+      with self._transaction() as conn:
+        conn.execute(
+          f'''INSERT INTO capture_rule
+                (id, name, enabled, trigger_source, trigger_url_pattern, trigger_method,
+                 trigger_response_status, event_type, event_description, dispatch_cooldown_seconds)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(id) DO UPDATE SET
+                name=excluded.name, enabled=excluded.enabled,
+                trigger_source=excluded.trigger_source,
+                trigger_url_pattern=excluded.trigger_url_pattern,
+                trigger_method=excluded.trigger_method,
+                trigger_response_status=excluded.trigger_response_status,
+                event_type=excluded.event_type,
+                event_description=excluded.event_description,
+                dispatch_cooldown_seconds=excluded.dispatch_cooldown_seconds,
+                updated_at={_UPSERT_TIMESTAMP_SQL}''',
+          (rule_id, rule.get('name', ''), 1 if rule.get('enabled', True) else 0,
+           trigger.get('source', 'capture'), trigger.get('url_pattern', ''),
+           json.dumps(method_list), json.dumps(status_list),
+           event_type, event.get('description', ''),
+           float(dispatch.get('cooldown_seconds', 0))))
+        conn.execute('DELETE FROM rule_sink WHERE rule_id=?', (rule_id,))
+        for code in sinks:
+          conn.execute('INSERT INTO rule_sink (rule_id, sink_code) VALUES (?, ?)', (rule_id, code))
+      return _ok()
+    except sqlite3.IntegrityError as e:
+      return _fail(BIZ_CONSTRAINT_VIOLATION, f'引用完整性校验失败: {e}')
+    except Exception as e:
+      return _fail(BIZ_DB_ERROR, f'数据库操作失败: {e}')
+
+  @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '删除失败'))
+  def delete_rule(self, rule_id: str) -> OperationResult:
+    """删除规则；rule_sink 关联行经 ON DELETE CASCADE 随删"""
+    cur = self._conn.execute('DELETE FROM capture_rule WHERE id=?', (rule_id,))
+    if cur.rowcount == 0:
+      return _fail(BIZ_DATA_NOT_FOUND, f'规则不存在: {rule_id}')
+    return _ok()
+
+  # -------------------
+  # sink（父表 + devin_cli 参数子表，类表继承）
+  # -------------------
+
+  # sink code 存在性差集（供 upsert_rule 预检友好错）
+  def _missing_sink_codes(self, codes: List[str]) -> List[str]:
+    if not codes:
+      return []
+    placeholders = ','.join('?' * len(codes))
+    existing = {r[0] for r in self._conn.execute(
+      f'SELECT code FROM agent_sink WHERE code IN ({placeholders})', codes).fetchall()}
+    return [c for c in codes if c not in existing]
+
+  @_ensure_open(default={})
+  def list_sinks(self, enabled_only: bool = False) -> Dict[str, DevinCliSinkConfig]:
+    """sink 全集：code → DevinCliSinkConfig（含 enabled）；类型未知行 warn-skip 前向兼容"""
+    sql = '''SELECT s.code, s.type, s.enabled, d.session_id, d.workdir, d.devin_path,
+                    d.retry_seconds, d.queue_cap
+             FROM agent_sink s LEFT JOIN agent_sink_devin_cli d ON d.code = s.code'''
+    if enabled_only:
+      sql += ' WHERE s.enabled=1'
+    result: Dict[str, DevinCliSinkConfig] = {}
+    for r in self._conn.execute(f'{sql} ORDER BY s.code').fetchall():
+      config = self._sink_row(r)
+      if config is not None:
+        result[r[0]] = config
+    return result
+
+  @_ensure_open(default=None)
+  def get_sink(self, code: str) -> Optional[DevinCliSinkConfig]:
+    row = self._conn.execute(
+      '''SELECT s.code, s.type, s.enabled, d.session_id, d.workdir, d.devin_path,
+                d.retry_seconds, d.queue_cap
+         FROM agent_sink s LEFT JOIN agent_sink_devin_cli d ON d.code = s.code
+         WHERE s.code=?''', (code,)).fetchone()
+    return self._sink_row(row) if row else None
+
+  # sink 行 → DevinCliSinkConfig：类型分派 join 参数列（新类型在此加分支）
+  @staticmethod
+  def _sink_row(row: sqlite3.Row) -> Optional[DevinCliSinkConfig]:
+    sink_type = row[1]
+    if sink_type == 'devin_cli':
+      return {
+        'type': 'devin_cli',
+        'enabled': bool(row[2]),
+        'session_id': row[3] or '',
+        'workdir': row[4] or '',
+        'devin_path': row[5] or '',
+        'retry_seconds': row[6] if row[6] is not None else 120.0,
+        'queue_cap': row[7] if row[7] is not None else 50,
+      }
+    DB_LOGGER.warning(f'sink {row[0]} 类型不支持（{sink_type}），跳过')
+    return None
+
+  @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '写入失败'))
+  def upsert_sink(self, code: str, config: DevinCliSinkConfig) -> OperationResult:
+    """sink upsert：父表 + 类型参数子表两写，一个事务包住"""
+    err = validate_agent_sink(code, config)
+    if err:
+      return _fail(BIZ_PARAM_INVALID, err)
+    try:
+      with self._transaction() as conn:
+        conn.execute(
+          f'''INSERT INTO agent_sink (code, type, enabled) VALUES (?, ?, ?)
+              ON CONFLICT(code) DO UPDATE SET
+                type=excluded.type, enabled=excluded.enabled,
+                updated_at={_UPSERT_TIMESTAMP_SQL}''',
+          (code, config['type'], 1 if config.get('enabled', True) else 0))
+        if config['type'] == 'devin_cli':
+          conn.execute(
+            '''INSERT INTO agent_sink_devin_cli (code, session_id, workdir, devin_path, retry_seconds, queue_cap)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(code) DO UPDATE SET
+                 session_id=excluded.session_id, workdir=excluded.workdir,
+                 devin_path=excluded.devin_path, retry_seconds=excluded.retry_seconds,
+                 queue_cap=excluded.queue_cap''',
+            (code, config.get('session_id', ''), config.get('workdir', ''),
+             config.get('devin_path', ''), float(config.get('retry_seconds', 120)),
+             int(config.get('queue_cap', 50))))
+      return _ok()
+    except sqlite3.IntegrityError as e:
+      return _fail(BIZ_CONSTRAINT_VIOLATION, f'引用完整性校验失败: {e}')
+    except Exception as e:
+      return _fail(BIZ_DB_ERROR, f'数据库操作失败: {e}')
+
+  @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '删除失败'))
+  def delete_sink(self, code: str) -> OperationResult:
+    """删除 sink；rule_sink 关联与类型参数行经 ON DELETE CASCADE 随删（引用它的规则 sinks 变空=不投递）"""
+    cur = self._conn.execute('DELETE FROM agent_sink WHERE code=?', (code,))
+    if cur.rowcount == 0:
+      return _fail(BIZ_DATA_NOT_FOUND, f'sink 不存在: {code}')
+    return _ok()
+
+  @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '改名失败'))
+  def rename_sink(self, old_code: str, new_code: str) -> OperationResult:
+    """sink 改名：单条 UPDATE，rule_sink/agent_sink_devin_cli 引用经 ON UPDATE CASCADE 级联"""
+    if not new_code or not CODE_PATTERN.match(new_code):
+      return _fail(BIZ_PARAM_INVALID, f'sink code 非法（{new_code}），须字母开头由字母/数字/_/./-组成')
+    try:
+      cur = self._conn.execute('UPDATE agent_sink SET code=? WHERE code=?', (new_code, old_code))
+      if cur.rowcount == 0:
+        return _fail(BIZ_DATA_NOT_FOUND, f'sink 不存在: {old_code}')
+      return _ok()
+    except sqlite3.IntegrityError:
+      return _fail(BIZ_CONSTRAINT_VIOLATION, f'sink code 已存在: {new_code}')

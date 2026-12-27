@@ -38,6 +38,10 @@ DATA_DIR = r'/data'
 DB_FILE_NAME = 'mock.db'
 # SQLite 数据库文件路径
 DB_DATA_PATH = f'{DATA_DIR}/{DB_FILE_NAME}'
+# watch 域配置库文件名（规则/sink/事件类型词表；独立于 mock.db 录制数据域）
+CAPTURE_DB_FILE_NAME = 'capture.db'
+# watch 域配置库文件路径（不进 WORK_FILE_DICT：DB 由 CaptureDB 首连自建，不靠 JSON 播种）
+CAPTURE_DB_PATH = f'{DATA_DIR}/{CAPTURE_DB_FILE_NAME}'
 
 # 静态资源目录
 STATIC_DIR = r'/static'
