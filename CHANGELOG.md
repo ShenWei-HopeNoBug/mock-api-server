@@ -8,7 +8,7 @@
 
 ### Added
 
-- 抓包事件 agent 投递（`devin_cli` sink）：watch 命中事件按规则 `dispatch.sinks` 名单经 `devin -r <session_id> -p` 注入 Devin Desktop 本地会话；`lib/agent_dispatch` 新包（per-sink 队列 + worker 串行投递，`session_locked` 队首驻留退避重试、驻留期聚合 digest 补灌，`devin_path` 三级探测，sink 集硬编码 `BUILTIN_AGENT_SINKS`）；`RuleDispatch.sinks` 字段启用，演示规则接 `devin_inbox`（keen-innocent）
+- 抓包事件 agent 投递（`devin_cli` sink）：watch 命中事件按规则 `dispatch.sinks` 名单经 `devin -r <session_id> -p` 注入 Devin Desktop 本地会话；`lib/agent_dispatch` 新包（per-sink 队列 + worker 串行投递，`session_locked` 队首驻留退避重试、驻留期聚合 digest 补灌，`devin_path` 三级探测，sink 集存 `capture.db`）
 - MCP agent 引导体系：`appServer/static/docs/mcp/` 入库文档集（索引/命中机制/CRUD 配方/变体/生命周期 5 篇）+ `get_mock_guide` 工具（url/file_path/content 三通道）+ initialize `instructions` 注入 + 工具 docstring 机制摘要 + mutation 返回 `requires_restart` 标记
 - 测试组 MCP 工具面：`list/get/create/update/delete/enable/disable` 测试组、`get_enabled_test_group` 探针、`copy_api_to_test_group`，`create_mock_api` 新增 `group_id`（组内直建，悬空组拒绝）、`list_mock_apis` 新增 `group_id` 过滤；文档集 +`TEST_GROUPS.md`
 - 静态资源造数引导：`list_mock_assets` 工具分页列出 `work_dir/static` 可用文件与现成 URL（默认 `127.0.0.1`，`use_lan_ip` 切局域网；`kind`/`name_like` 过滤、mtime 倒序），instructions/CRUD_GUIDE 配套引导防编造不可达图/视频外链
@@ -18,6 +18,7 @@
 
 ### Changed
 
+- watch 规则/agent sink 配置外置为 per-workdir `capture.db`（`data/capture.db`，五表：`capture_rule`/`rule_sink`/`agent_sink`/`agent_sink_devin_cli`/`capture_event_type` 事件类型词表严格注册）；`BUILTIN_WATCH_RULES`/`BUILTIN_AGENT_SINKS`/`AGENT_DISPATCH_ENABLED` 常量删除，规则快照由主进程读库经 `share_dict` 下传子进程（子进程零 DB 接触）；新增 `agent_dispatch` 投递总闸（默认关，抓包配置弹窗复选框）；watch 事件 `params`/`resp_excerpt` 进载荷前敏感键脱敏（`***`）；watch 事件 queue 加上限 1000、`response_status` 谓词收窄 `int|int[]`（`'Nxx'` 形态下线）；`schema/` 包按库分目录（`schema/mock`/`schema/capture`）
 - `.gitignore` 收窄 `/appServer/*` 为仅忽略 `static/web`、`static/web-v3` 产物目录：`static/docs/mcp/` agent 文档源转正入库
 - `.gitignore` 重写：移除 JS 模板残留，补齐 `.venv`、`*.pyc`、`.ruff_cache`、`.pytest_cache`、`mockServer.*.spec` 等 Python 产物忽略项
 - `README.md` 补充开发工作流命令一览

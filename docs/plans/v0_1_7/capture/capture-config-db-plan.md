@@ -278,10 +278,21 @@ app.py _start_catch_server（capture_watch 开时）
 
 > 增量追加，不改正文。
 
-（待填）
+### 2026-12-27 实施落地（commit 1~3）
+
+- commit 1 `refactor(db)`：`schema/` 按库分目录——`v1~v7.sql` 移入 `schema/mock/`，`base.py` `_schema_package` 改类级默认 `'schema'`、`mock_db.py` 覆为 `'schema.mock'`；`test_api_data.py` 两处 `read_text` 同步；`build.py --add-data "schema;schema/"` 为整目录递归，无需改动。
+- commit 2 `feat(db)`：`CAPTURE_DB_FILE_NAME/CAPTURE_DB_PATH` 入 `config/work_file.py`；`schema/capture/v1.sql` 五表落稿（`capture_event_type` 词表 + `capture_rule` + `rule_sink` 复合 PK 无 ord + `agent_sink` + `agent_sink_devin_cli`，`event_type` FK 引用词表、`ON UPDATE CASCADE` 改名级联、删词表 RESTRICT）；`CaptureDB`（`_schema_version=1`，`PRAGMA foreign_keys=ON` 仅本类开启）+ `CaptureDBCache`；校验收敛为 DAO 层内 `_validate_*_dict`（见 §16-1）；`tests/lib/db/test_capture_db.py` 59 用例。
+- commit 3 `feat(catch)`：`BUILTIN_WATCH_RULES`/`BUILTIN_AGENT_SINKS`/`AGENT_DISPATCH_ENABLED` 全删；`create_agent_dispatcher(rules, sinks, enabled)` 三参改签、停用 sink 装配期跳过、`DevinCliSink` 参数 `name→code`（局部退出码变量顺改 `exit_code` 消歧）；`is_agent_dispatch_enabled` 严格 bool 读取（缺省/非法回落 False）；`MitmproxyRunConfig.capture_rules` 快照字段（watch 类型块上移以满足定义序）；`RequestRecorder.capture_rules` 入参喂 `RuleMatchConsumer`，`mock_db` 改 Optional 仅 `capture_record` 开时懒建（E2）；`app.py` `_load_capture_snapshot()` 读库快照 + `Queue(maxsize=WATCH_EVENT_QUEUE_CAP=1000)`（E1）；`agentDispatchCheckBox` 经 `.ui`→`pyside6-uic` 重生成，监控关闭时置灰；B1 `mask_sensitive` 脱敏接入 `params_trunc`/`resp_excerpt`；`'Nxx'`/数字字符串形态随 `_match_status` str 分支下线（回归用例改断言 str 输入永不命中）。
+- 回归：`pytest` 504 通过 1 skip；`ruff check .` 归零；`win_ui.py` 重生成 diff 仅新增控件。
 
 ## 16. 方案修正
 
 > 增量追加，不改正文。
 
-（待填）
+### 16-1 校验函数落点：DAO 层内而非 `lib/capture/rules.py`
+
+正文 §6 commit2 把 `validate_capture_rule`/`validate_agent_sink` 写在 `lib/capture/rules.py` 侧。实施时收敛进 `lib/db/capture_db.py`（`_validate_rule_dict`/`_validate_sink_dict`/`_validate_event_type_dict` 私有函数）：`lib.db` 不反向依赖 `lib.capture`/`lib.agent_dispatch` 域，校验与 DAO 同层就近维护。对外语义不变（拒写即错）。
+
+### 16-2 B1 form 兜底正则扩展
+
+正文 §8 兜底按 `k=v&…` 形态掩码。实施扩展为兼容 `k=v` 与 `"k":v` 两种形态、键名容忍引号/点/连字符：非良构 JSON（如半截 JSON 文本）中的 `"token": "abc"` 碎片也能掩到，纯 JSON 仍走解析路径不受影响。
