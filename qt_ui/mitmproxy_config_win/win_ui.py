@@ -93,6 +93,11 @@ class Ui_Dialog(object):
         self.confirmPushButton.setGeometry(QRect(430, 574, 71, 30))
         self.confirmPushButton.setFont(font)
         self.confirmPushButton.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.captureConfigPushButton = QPushButton(Dialog)
+        self.captureConfigPushButton.setObjectName(u"captureConfigPushButton")
+        self.captureConfigPushButton.setGeometry(QRect(250, 574, 170, 30))
+        self.captureConfigPushButton.setFont(font)
+        self.captureConfigPushButton.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
         self.retranslateUi(Dialog)
 
@@ -123,5 +128,9 @@ class Ui_Dialog(object):
 #endif // QT_CONFIG(tooltip)
         self.agentDispatchCheckBox.setText(QCoreApplication.translate("Dialog", u"\u6295\u9012\u5230 agent", None))
         self.confirmPushButton.setText(QCoreApplication.translate("Dialog", u"\u786e\u5b9a", None))
+#if QT_CONFIG(tooltip)
+        self.captureConfigPushButton.setToolTip(QCoreApplication.translate("Dialog", u"\u4e8b\u4ef6\u7c7b\u578b / \u89e6\u53d1\u89c4\u5219 / \u6295\u9012 sink \u7684\u53ef\u89c6\u5316\u7ba1\u7406\uff08capture.db\uff09", None))
+#endif // QT_CONFIG(tooltip)
+        self.captureConfigPushButton.setText(QCoreApplication.translate("Dialog", u"\u76d1\u63a7\u4e0e\u6295\u9012\u914d\u7f6e\u2026", None))
     # retranslateUi
 

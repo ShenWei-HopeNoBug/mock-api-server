@@ -283,6 +283,30 @@
     <string>确定</string>
    </property>
   </widget>
+  <widget class="QPushButton" name="captureConfigPushButton">
+   <property name="geometry">
+    <rect>
+     <x>250</x>
+     <y>574</y>
+     <width>170</width>
+     <height>30</height>
+    </rect>
+   </property>
+   <property name="font">
+    <font>
+     <pointsize>10</pointsize>
+    </font>
+   </property>
+   <property name="cursor">
+    <cursorShape>PointingHandCursor</cursorShape>
+   </property>
+   <property name="toolTip">
+    <string>事件类型 / 触发规则 / 投递 sink 的可视化管理（capture.db）</string>
+   </property>
+   <property name="text">
+    <string>监控与投递配置…</string>
+   </property>
+  </widget>
  </widget>
  <resources/>
  <connections/>

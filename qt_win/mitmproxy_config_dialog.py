@@ -7,6 +7,7 @@ from typing import Optional
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtWidgets import QCheckBox, QDialog, QLabel, QListView, QPushButton, QVBoxLayout, QWidget
 
+from app_types.app_gui_types import AppServerRunningData
 from config.work_file import DEFAULT_WORK_DIR, MITMPROXY_CONFIG_PATH, WORK_FILE_DICT
 from lib.logger_lib import APP_LOGGER
 from lib.managed_browser_lib import (
@@ -21,6 +22,7 @@ from qt_ui.list_edit_module.module import ListEditModule
 from qt_ui.message_box import msg_error, msg_info
 from qt_ui.mitmproxy_config_win import mitmproxy_config_win_style
 from qt_ui.mitmproxy_config_win.win_ui import Ui_Dialog
+from qt_win.capture_config_edit_dialog import CaptureConfigEditDialog
 
 
 # 重置托管浏览器数据的勾选弹窗：每个存在 profile 的 kind 一条 checkbox（默认全勾），
@@ -69,7 +71,11 @@ class ManagedBrowserResetDialog(QDialog):
 
 # 抓包配置弹窗
 class MitmproxyConfigDialog(QDialog, Ui_Dialog):
-  def __init__(self, work_dir: str = DEFAULT_WORK_DIR) -> None:
+  def __init__(
+      self,
+      work_dir: str = DEFAULT_WORK_DIR,
+      app_sever_running_data: Optional[AppServerRunningData] = None,
+  ) -> None:
     super().__init__()
     # 当前配置文件地址
     mitmproxy_config_path = os.path.join(r'{}{}'.format(work_dir, MITMPROXY_CONFIG_PATH))
@@ -85,6 +91,10 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.mitmproxy_config_manager: ConfigFileManager = mitmproxy_config_manager
     # 工作目录（托管浏览器 profile 重置定位用）
     self.work_dir: str = work_dir
+    # APP_SERVER 运行数据（监控与投递配置 webview 弹窗的 base url 解析用）
+    self.app_sever_running_data: Optional[AppServerRunningData] = app_sever_running_data
+    # 监控与投递配置弹窗引用（parent 链保活，show 非模态需 Python 侧持有防 GC）
+    self._capture_config_dialog = None
     # http_path 编辑模组
     self.http_path_edit_weight: Optional[ListEditModule] = None
     # static_path 编辑模组
@@ -173,12 +183,24 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
   def add_events(self) -> None:
     self.confirmPushButton.clicked.connect(self.confirm)
     self.resetManagedBrowserButton.clicked.connect(self.reset_managed_browser)
+    self.captureConfigPushButton.clicked.connect(self.open_capture_config_edit)
     # 开关关态时档位下拉置灰（保留显示值）
     self.managedBrowserCheckBox.toggled.connect(self.managedBrowserKindComboBox.setEnabled)
     # 录制订阅关闭时其名下控件一并禁用（归属式置灰：控件属于录制侧，与触发订阅无关）
     self.captureRecordCheckBox.toggled.connect(self._refresh_record_widgets)
     # 监控关闭时投递总闸置灰（无事件源投递无意义；保留勾选值）
     self.captureWatchCheckBox.toggled.connect(self.agentDispatchCheckBox.setEnabled)
+
+  # 打开「监控与投递配置」webview 弹窗（capture.db 三实体管理；watch 关也可预配置）
+  def open_capture_config_edit(self) -> None:
+    dialog = CaptureConfigEditDialog(
+      parent=self,
+      work_dir=self.work_dir,
+      app_sever_running_data=self.app_sever_running_data,
+    )
+    dialog.setWindowModality(Qt.WindowModal)
+    dialog.show()
+    self._capture_config_dialog = dialog
 
   # 录制订阅控件置灰矩阵：录制关闭时其名下控件（过滤条件/边抓边存/阈值）一并禁用
   def _refresh_record_widgets(self) -> None:

@@ -47,7 +47,7 @@ from lib.capture import (
   is_agent_dispatch_enabled,
   is_capture_watch_enabled,
 )
-from lib.db import CaptureDB, MockDBCache
+from lib.db import CaptureDB, CaptureDBCache, MockDBCache
 from lib.decorate import create_thread, error_catch
 from lib.download_lib import download_server_static
 from lib.logger_lib import APP_LOGGER, get_log_queue, shutdown_logging
@@ -78,6 +78,7 @@ from qt_ui.main_win import main_win_style
 from qt_ui.main_win.win_ui import Ui_MainWindow
 from qt_ui.message_box import msg_error, msg_info, msg_question
 from qt_win.about_dialog import AboutDialog
+from qt_win.capture_config_edit_dialog import CaptureConfigEditDialog
 from qt_win.desktop_pet import DesktopPetWindow
 from qt_win.download_config_dialog import DownloadConfigDialog
 from qt_win.download_proxy_config_dialog import DownloadProxyConfigDialog
@@ -277,7 +278,10 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     # 编辑菜单相关初始化
     # ---------------------
     def open_mitmproxy_config_dialog():
-      mitmproxy_config_dialog = MitmproxyConfigDialog(work_dir=self.work_dir)
+      mitmproxy_config_dialog = MitmproxyConfigDialog(
+        work_dir=self.work_dir,
+        app_sever_running_data=self.app_sever_running_data,
+      )
       mitmproxy_config_dialog.exec()
 
     def open_download_dialog():
@@ -1317,11 +1321,12 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     if self._tray is not None:
       self._tray.hide()
     MockDBCache.close_all()
+    CaptureDBCache.close_all()
     if self._exit_tip_label is not None:
       self._exit_tip_label.setText('正在退出应用…')
     # 先销毁仍存活的 WebView 弹窗，让 QtWebEngine 在事件循环存活期间有序析构
     for widget in QApplication.topLevelWidgets():
-      if isinstance(widget, (MitmproxyDataEditDialog, DownloadProxyConfigDialog)):
+      if isinstance(widget, (MitmproxyDataEditDialog, DownloadProxyConfigDialog, CaptureConfigEditDialog)):
         widget.close()
         widget.deleteLater()
     QApplication.instance().processEvents()
