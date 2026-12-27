@@ -304,3 +304,7 @@ app.py _start_catch_server（capture_watch 开时）
 ### 16-4 `upsert_rule` 的 `enabled` 缺省语义：传了采用 / INSERT 默认 false / UPDATE 保留
 
 正文 upsert 为整行覆盖（`enabled=excluded.enabled`，缺省按 True 落）。实施期表单不再携带 `enabled`（出表单走表格启停），语义修正为「缺省=不更新」：`VALUES COALESCE(?,0)`（INSERT 没传→默认停用，对齐 `CopyFromBaseDialog` 默认禁用惯例）+ `UPDATE SET enabled=COALESCE(?, capture_rule.enabled)`（判 bind 参数非 excluded——VALUES 侧 COALESCE 后 excluded 恒有值）。仅 `enabled` 享 PATCH 语义（表单不管、行操作管）；其余字段维持整行覆盖，清空靠显式空值而非缺省。绑定 `rule_sink` 逻辑不变。详见 web 仓 [rule-form-baseform-changes](../../../../mock-api-server-web-v3/docs/plans/v0_1_7/capture/rule-form-baseform-changes.md)。
+
+### 16-5 `upsert_sink`/`upsert_event_type` 的 `enabled` 缺省语义对齐 + 桥透传修正
+
+16-4 同款修正推广至另两实体：`upsert_sink`/`upsert_event_type` 原为 `get('enabled', True)` 兜底（缺省按启用落，UPDATE 不带会静默重启用停用行），改 `VALUES COALESCE(?,0)` + `UPDATE SET enabled=COALESCE(?, agent_sink.enabled)`/`COALESCE(?, capture_event_type.enabled)`；桥 `_handle_event_type_upsert` 的 `params.get('enabled', True)` 同步改透传（否则缺省语义到不了 DAO）。web 侧 sink 表单 enabled 出表单改操作列启停（新建 sink 默认停用）；词表 GUI 本即显式传值不受影响。`agent_sink_devin_cli` 子表写入逻辑不变。详见 web 仓 [type-sink-baseform-changes](../../../../mock-api-server-web-v3/docs/plans/v0_1_7/capture/type-sink-baseform-changes.md)。

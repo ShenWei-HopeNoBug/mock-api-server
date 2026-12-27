@@ -234,16 +234,21 @@ class CaptureDB(BaseSQLiteDB):
     err = validate_event_type(record)
     if err:
       return _fail(BIZ_PARAM_INVALID, err)
+    # enabled 缺省语义：传了采用；没传 → INSERT 默认 false（新建默认停用），
+    # UPDATE 保留旧值（编辑表单不携带 enabled，COALESCE bind 判缺省而非 excluded）
+    enabled = record.get('enabled')
+    enabled_int = None if enabled is None else (1 if enabled else 0)
     try:
       with self._transaction() as conn:
         conn.execute(
           f'''INSERT INTO capture_event_type (code, name, description, enabled)
-              VALUES (?, ?, ?, ?)
+              VALUES (?, ?, ?, COALESCE(?, 0))
               ON CONFLICT(code) DO UPDATE SET
                 name=excluded.name, description=excluded.description,
-                enabled=excluded.enabled, updated_at={_UPSERT_TIMESTAMP_SQL}''',
+                enabled=COALESCE(?, capture_event_type.enabled),
+                updated_at={_UPSERT_TIMESTAMP_SQL}''',
           (record['code'], record.get('name', ''), record.get('description', ''),
-           1 if record.get('enabled', True) else 0))
+           enabled_int, enabled_int))
       return _ok()
     except Exception as e:
       return _fail(BIZ_DB_ERROR, f'数据库操作失败: {e}')
@@ -564,14 +569,18 @@ class CaptureDB(BaseSQLiteDB):
     err = validate_agent_sink(code, config)
     if err:
       return _fail(BIZ_PARAM_INVALID, err)
+    # enabled 缺省语义：传了采用；没传 → INSERT 默认 false（新建默认停用），
+    # UPDATE 保留旧值（编辑表单不携带 enabled，COALESCE bind 判缺省而非 excluded）
+    enabled = config.get('enabled')
+    enabled_int = None if enabled is None else (1 if enabled else 0)
     try:
       with self._transaction() as conn:
         conn.execute(
-          f'''INSERT INTO agent_sink (code, type, enabled) VALUES (?, ?, ?)
+          f'''INSERT INTO agent_sink (code, type, enabled) VALUES (?, ?, COALESCE(?, 0))
               ON CONFLICT(code) DO UPDATE SET
-                type=excluded.type, enabled=excluded.enabled,
+                type=excluded.type, enabled=COALESCE(?, agent_sink.enabled),
                 updated_at={_UPSERT_TIMESTAMP_SQL}''',
-          (code, config['type'], 1 if config.get('enabled', True) else 0))
+          (code, config['type'], enabled_int, enabled_int))
         if config['type'] == 'devin_cli':
           conn.execute(
             '''INSERT INTO agent_sink_devin_cli (code, session_id, workdir, devin_path, retry_seconds, queue_cap)

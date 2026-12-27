@@ -13,7 +13,7 @@ class DevinCliSinkConfig(TypedDict, total=False):
   CaptureDB.list_sinks 读出 code → config 字典（键即 code）。
   """
   type: str  # 执行体类型，当前仅 'devin_cli'
-  enabled: bool  # sink 启用开关（存储位 agent_sink.enabled；装配侧过滤不实例化），缺省按启用
+  enabled: bool  # sink 启用开关（存储位 agent_sink.enabled；装配侧过滤不实例化；写入缺省=停用，见 upsert_sink COALESCE）
   session_id: str  # 目标 Devin 本地会话 id（须 Desktop 亲生；CLI 自建的 Desktop 打不开）
   workdir: str  # spawn cwd = 会话工作目录 = agent 作业目录
   devin_path: str  # devin 可执行文件绝对路径；空 = 自动探测（PATH → 常见安装位）

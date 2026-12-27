@@ -186,7 +186,8 @@ class CaptureConfigEditDialog(QDialog):
       'code': params.get('code', ''),
       'name': params.get('name', ''),
       'description': params.get('description', ''),
-      'enabled': params.get('enabled', True),
+      # enabled 透传不兜底：缺省语义在 DAO（INSERT 默认停用 / UPDATE 保留）
+      'enabled': params.get('enabled'),
     })
 
   def _handle_event_type_delete(self, params: Dict[str, Any]) -> OperationResult:

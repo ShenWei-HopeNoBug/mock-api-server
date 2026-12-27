@@ -17,14 +17,14 @@ from lib.db.capture_db import (
 
 
 def _etype(code='order.paid', **kw):
-  base = {'code': code, 'name': '订单支付', 'description': '支付完成事件'}
+  base = {'code': code, 'name': '订单支付', 'description': '支付完成事件', 'enabled': True}
   base.update(kw)
   return base
 
 
 def _sink(**kw) -> DevinCliSinkConfig:
   base: DevinCliSinkConfig = {
-    'type': 'devin_cli', 'session_id': 'sess-1', 'workdir': r'B:\work',
+    'type': 'devin_cli', 'enabled': True, 'session_id': 'sess-1', 'workdir': r'B:\work',
     'devin_path': '', 'retry_seconds': 120, 'queue_cap': 50,
   }
   base.update(kw)
@@ -91,6 +91,31 @@ def test_event_type_bad_code_rejected(capture_db):
 
 def test_event_type_bad_enabled_rejected(capture_db):
   assert capture_db.upsert_event_type(_etype(enabled='yes'))['status_code'] == BIZ_PARAM_INVALID
+
+
+def test_event_type_upsert_enabled_absent_defaults_disabled(capture_db):
+  # 缺省语义：INSERT 不带 enabled → 默认停用
+  rec = _etype()
+  del rec['enabled']
+  capture_db.upsert_event_type(rec)
+  assert capture_db.get_event_type('order.paid')['enabled'] is False
+
+
+def test_event_type_upsert_enabled_absent_preserves_on_update(capture_db):
+  # 缺省语义：UPDATE 不带 enabled → 保留原值（旧 get(...,True) 会静默重启用停用词表）
+  capture_db.upsert_event_type(_etype(enabled=False))
+  rec = _etype(name='改名')
+  del rec['enabled']
+  capture_db.upsert_event_type(rec)
+  t = capture_db.get_event_type('order.paid')
+  assert t['name'] == '改名' and t['enabled'] is False
+
+
+def test_event_type_upsert_enabled_explicit(capture_db):
+  capture_db.upsert_event_type(_etype(enabled=False))
+  assert capture_db.get_event_type('order.paid')['enabled'] is False
+  capture_db.upsert_event_type(_etype(enabled=True))
+  assert capture_db.get_event_type('order.paid')['enabled'] is True
 
 
 def test_event_type_delete(capture_db):
@@ -315,6 +340,31 @@ def test_sink_list_keyed_by_code(capture_db):
   sinks = capture_db.list_sinks()
   assert list(sinks.keys()) == ['a', 'b']
   assert {k for k in capture_db.list_sinks(enabled_only=True)} == {'b'}
+
+
+def test_sink_upsert_enabled_absent_defaults_disabled(capture_db):
+  # 缺省语义：INSERT 不带 enabled → 默认停用
+  s = _sink()
+  del s['enabled']
+  capture_db.upsert_sink('s.new', s)
+  assert capture_db.get_sink('s.new')['enabled'] is False
+
+
+def test_sink_upsert_enabled_absent_preserves_on_update(capture_db):
+  # 缺省语义：UPDATE 不带 enabled → 保留原值（编辑表单不携带 enabled）
+  capture_db.upsert_sink('s.keep', _sink(enabled=False))
+  s = _sink(session_id='sess-2')
+  del s['enabled']
+  capture_db.upsert_sink('s.keep', s)
+  r = capture_db.get_sink('s.keep')
+  assert r['session_id'] == 'sess-2' and r['enabled'] is False
+
+
+def test_sink_upsert_enabled_explicit(capture_db):
+  capture_db.upsert_sink('s', _sink(enabled=False))
+  assert capture_db.get_sink('s')['enabled'] is False
+  capture_db.upsert_sink('s', _sink(enabled=True))
+  assert capture_db.get_sink('s')['enabled'] is True
 
 
 def test_sink_update_preserves_binding(capture_db):
