@@ -156,8 +156,30 @@ watch 关时按钮也可点（预备配置合法）；不进 EDIT 菜单；无�
 
 ## 12. 实施记录
 
-（待回填）
+> 增量追加，不改正文。
+
+### 2026-12-27 实施落地（commit 1~3，逐 commit 暂停确认节奏）
+
+- commit 1 `feat(db)`（`38b004f`）：三 Query TypedDict（`CaptureRuleQuery`/`AgentSinkQuery`/`CaptureEventTypeQuery`）+ 三 `_where` 构建器 + 三对 page/count 方法（`list_rules_page`/`get_rule_count`、`list_event_types_page`/`get_event_type_count`、`list_sinks_page`/`get_sink_count`）；词表/sink page 行附 `ref_count` COUNT 子查询，`ORDER BY created_at DESC, id/code ASC` 稳定序，`sink_code` 走 `rule_sink` EXISTS、`method` 走 `json_each` 值包含；`_rule_rows` 参数化 order/limit/offset + 随行 `created_at`/`updated_at`（`CaptureRule` 类型补两读侧字段）；`DevinCliSink._resolve_devin_path` 提取为模块级 `resolve_devin_path` 并经 `lib/agent_dispatch/__init__.py` 导出；`test_capture_db.py` +8 用例、`test_rule_match.py` +`TestBuildPayloadDescription`。
+- commit 2 `feat(qt)`（`6b8c300`）：`qt_win/capture_config_edit_dialog.py` 新增（`BridgeDispatcher(tag='captureConfig')` + 13 个 `_REQUEST_HANDLERS` + `QFileDialog` pick 封装 + `test_match` 参数校验）；`.ui` +`captureConfigPushButton` 后 `pyside6-uic` 重生成（diff 仅新增控件）；`mitmproxy_config_dialog` ctor 加 `app_sever_running_data` 透传 + 按钮接线；`app.py::_on_cleanup_done` 加 `CaptureDBCache.close_all()` 与弹窗清扫挂点。
+- commit 3 `feat(web)`（web-v3 仓 `3dc96e2`）：`configEdit` `/capture` 路由组 + `CaptureLayout` + 三视图落地（详见 web 侧方案文档实施记录）。
+- 回归：全量 `pytest` exit 0（1 既有 skip）、`ruff check .` 归零、web 侧 `eslint` 0 error / `vite build` 通过；Qt 弹窗 + webview 实机联调 smoke 待人工执行。
 
 ## 13. 方案修正
 
-（待回填）
+### 2026-12-27 —— `type_description` 拆列方案整体作废（§2 决策表行 / §3.1 / §7 影响面行 / §8 验证点 / §9 风险项）
+
+- 修正点：`event_description` 定稿为**规则自身备注、单一来源**——`list_rules`/`list_rules_page` 读回规则行原值（空即空），payload `description` 不再回落词表释义；`_rule_rows` 的 `capture_event_type` JOIN 一并移除（它仅为 `COALESCE` 存在）；`RuleEvent.type_description` 未落地；`_build_payload` 净零改动。词表 `description` 仅作规范释义文档用途（前端经候选列表 join 取 tooltip），不进投递面；
+- 动机：用户拍板「description 本意就是 rule 备注」——消除排查时的双源歧义，数据/存储/投递三层同一来源。
+
+### 2026-12-27 —— `resolve_devin_path` 返回形态（§3.4）
+
+- 修正点：提取后的模块级函数返回 `Tuple[Optional[str], Optional[str]]` = `(path, source)`（`source ∈ 'configured'|'path_env'|None`），而非 §3.4 写的 `Optional[str]`——probe handler 的 `{path, source}` 返回值需要同源，单链返回元组避免探测逻辑写两遍；`DevinCliSink` ctor 取 `[0]`。
+
+### 2026-12-27 —— list handler 参数口径（§4 契约表「Query 平铺」）
+
+- 修正点：前端 list 请求参数为友好短名 `id`/`name`/`code`/`url`/`event_type`/`sink_code`/`method`/`type`/`enabled`/`create_start_time`/`create_end_time`，handler 内部映射到 `*_like` Query 字段（对齐 `/mock_data/list` 先例的短名契约），并非 Query 字段直铺；`enabled` 仅 `bool` 生效（非 bool 不筛选）。
+
+### 2026-12-27 —— `.ui` 控件名与弹窗构造参数（§5 文件表）
+
+- 修正点：入口按钮控件名为 `captureConfigPushButton`（非 `captureConfigButton`）；`MitmproxyConfigEditDialog` ctor 增加 `app_sever_running_data` 透传参数（`resolve_webview_url` 的 `{port}` 模板解析需要），`app.py::open_mitmproxy_config_dialog` 同步补传。
