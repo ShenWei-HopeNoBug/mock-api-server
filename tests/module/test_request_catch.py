@@ -5,6 +5,7 @@ from multiprocessing import Event
 import pytest
 
 from app_types.db_types import ApiQuery
+from app_types.mitmproxy_types import CaptureRule
 from config.work_file import DB_DATA_PATH, MITMPROXY_CONFIG_PATH
 from lib.capture import (
   DEFAULT_FLUSH_BATCH_SIZE,
@@ -31,7 +32,13 @@ def recorder(tmp_work_dir):
     }))
   rec = RequestRecorder(work_dir=tmp_work_dir)
   yield rec
-  rec.mock_db.close()
+  _close_rec(rec)
+
+
+def _close_rec(rec: RequestRecorder) -> None:
+  """teardown 关库守卫：watch-only/双关会话 mock_db 未建"""
+  if rec.mock_db is not None:
+    rec.mock_db.close()
 
 
 def _api_consumer(rec: RequestRecorder) -> ApiRecordConsumer:
@@ -82,7 +89,7 @@ class TestRequestRecorderShell:
       assert _api_consumer(rec).pending == {}
       assert _static_consumer(rec).pending_static == {}
     finally:
-      rec.mock_db.close()
+      _close_rec(rec)
 
   def test_running_sets_ready_event(self, tmp_work_dir):
     ready_event = Event()
@@ -91,7 +98,7 @@ class TestRequestRecorderShell:
       rec.running()
       assert ready_event.is_set()
     finally:
-      rec.mock_db.close()
+      _close_rec(rec)
 
   def test_done_flushes_consumers_and_closes_db(self, recorder, tmp_work_dir, make_flow):
     recorder.response(make_flow('https://api.example.com/users?a=1'))
@@ -137,7 +144,7 @@ class TestRequestRecorderShell:
       assert rec.session_id == 'capture-test-xx'
       assert _api_consumer(rec).session_id == 'capture-test-xx'
     finally:
-      rec.mock_db.close()
+      _close_rec(rec)
 
   def test_incremental_rows_visible_before_done(self, tmp_work_dir, make_flow):
     # micro-batch 开态：攒批入库的数据在 done() 前即可被同库连接读到
@@ -154,7 +161,7 @@ class TestRequestRecorderShell:
       rows = rec.mock_db.get_api_list(ApiQuery(api_types=['MITMPROXY']))
       assert len(rows) == 2
     finally:
-      rec.mock_db.close()
+      _close_rec(rec)
 
   @pytest.mark.parametrize('bad_value', ['true', 'x', 1, 0, {'a': 1}, [True]])
   def test_incremental_save_invalid_falls_back(self, tmp_work_dir, bad_value):
@@ -169,7 +176,7 @@ class TestRequestRecorderShell:
       assert _api_consumer(rec).incremental_save is False
       assert _static_consumer(rec).incremental_save is False
     finally:
-      rec.mock_db.close()
+      _close_rec(rec)
 
   @pytest.mark.parametrize('bad_value', [0, -5, 'x', 1.5, True])
   def test_flush_batch_size_invalid_falls_back(self, tmp_work_dir, bad_value):
@@ -184,7 +191,7 @@ class TestRequestRecorderShell:
       assert rec.flush_batch_size == DEFAULT_FLUSH_BATCH_SIZE
       assert _api_consumer(rec).flush_batch_size == DEFAULT_FLUSH_BATCH_SIZE
     finally:
-      rec.mock_db.close()
+      _close_rec(rec)
 
   def test_flush_batch_size_ignored_when_incremental_off(self, tmp_work_dir):
     # 关态：flush_batch_size 不读取不校验，非法值静默回落默认
@@ -199,7 +206,7 @@ class TestRequestRecorderShell:
       assert rec.incremental_save is False
       assert rec.flush_batch_size == DEFAULT_FLUSH_BATCH_SIZE
     finally:
-      rec.mock_db.close()
+      _close_rec(rec)
 
   def test_flush_batch_size_custom_value(self, tmp_work_dir):
     _write_config(tmp_work_dir, {
@@ -214,7 +221,7 @@ class TestRequestRecorderShell:
       assert _api_consumer(rec).flush_batch_size == 7
       assert _static_consumer(rec).flush_batch_size == 7
     finally:
-      rec.mock_db.close()
+      _close_rec(rec)
 
 
 class TestCaptureSwitches:
@@ -232,8 +239,10 @@ class TestCaptureSwitches:
     try:
       assert len(rec.dispatcher.consumers) == 1
       assert isinstance(rec.dispatcher.consumers[0], RuleMatchConsumer)
+      # E2：watch-only 会话零 DB 接触，mock_db 不建
+      assert rec.mock_db is None
     finally:
-      rec.mock_db.close()
+      _close_rec(rec)
 
   def test_both_on_assembly(self, tmp_work_dir):
     # 边录边触发：两 recorder + 触发消费者并排派发互不干扰
@@ -243,7 +252,7 @@ class TestCaptureSwitches:
       assert len(rec.dispatcher.consumers) == 3
       assert isinstance(rec.dispatcher.consumers[2], RuleMatchConsumer)
     finally:
-      rec.mock_db.close()
+      _close_rec(rec)
 
   def test_both_off_assembly_warns(self, tmp_work_dir):
     # 双全关兜底：空消费者清单仅 warn，不拦装配
@@ -252,7 +261,7 @@ class TestCaptureSwitches:
     try:
       assert rec.dispatcher.consumers == []
     finally:
-      rec.mock_db.close()
+      _close_rec(rec)
 
   @pytest.mark.parametrize('bad_value', ['true', 'x', 1, 0, {'a': 1}, [True]])
   def test_capture_switches_invalid_fall_back(self, tmp_work_dir, bad_value):
@@ -262,22 +271,34 @@ class TestCaptureSwitches:
       assert rec.capture_record is True
       assert rec.capture_watch is False
     finally:
-      rec.mock_db.close()
+      _close_rec(rec)
 
   def test_watch_event_flows_through(self, tmp_work_dir, make_flow):
-    # 端到端：内置演示规则命中 → 事件经 addon 装配进 queue
+    # 端到端：注入规则（= 父进程 capture.db 快照形态）命中 → 事件经 addon 装配进 queue
     q = queue.Queue()
     _write_config(tmp_work_dir, {'capture_record': False, 'capture_watch': True})
-    rec = RequestRecorder(work_dir=tmp_work_dir, event_queue=q)
+    rule: CaptureRule = {
+      'id': 'test.demo.api',
+      'name': '演示规则',
+      'enabled': True,
+      'trigger': {
+        'source': 'capture',
+        'method': ['POST'],
+        'url_pattern': r'api\.example\.com/user/v1/login',
+        'response_status': 200,
+      },
+      'event': {'type': 'demo.hit', 'description': '测试事件'},
+      'dispatch': {'cooldown_seconds': 0},
+    }
+    rec = RequestRecorder(work_dir=tmp_work_dir, event_queue=q, capture_rules=[rule])
     try:
-      rec.response(make_flow(
-        'https://www.dreamshopai.com/dreammirror-admin/user/v1/login', method='POST'))
+      rec.response(make_flow('https://api.example.com/user/v1/login', method='POST'))
       item = q.get_nowait()
       assert item['event_type'] == 'demo.hit'
-      assert item['rule_id'] == 'builtin.demo.api'
+      assert item['rule_id'] == 'test.demo.api'
       assert item['session_id'] == rec.session_id
     finally:
-      rec.mock_db.close()
+      _close_rec(rec)
 
   def test_done_pushes_sentinel(self, tmp_work_dir):
     # done() 收尾往事件 queue 推 None 哨兵，reader 据以排空退出

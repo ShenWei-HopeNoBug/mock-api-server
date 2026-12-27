@@ -41,17 +41,84 @@ class MitmproxyConfig(TypedDict, total=False):
   managed_browser_kind: str  # 托管浏览器探测档位：'auto'（Chrome→Edge，默认）/'chrome'/'edge'（显式档严格语义，缺失不回落）
   capture_record: bool  # 录制订阅开关（ApiRecordConsumer + StaticAssetConsumer），默认 true = 现状
   capture_watch: bool  # 触发订阅开关（RuleMatchConsumer），默认 false；开时主进程建事件 queue 与 reader
+  agent_dispatch: bool  # agent 投递总闸，默认 false（安全向：投递是付费副作用）；仅主进程消费
+
+
+# ---------------------------------------------------
+# watch 触发订阅：规则与事件结构
+#
+# trigger / event / dispatch 三层 = 「触发 → 语义封装 → 投递」结构，
+# 各层独立演进：trigger 将来加 source 类型/JSON 断言，event 为跨源通用事件包，
+# dispatch 将来加 sink 生态/成本闸。
+# 存储：capture.db capture_rule 表（三层原样落列，dispatch.sinks 走 rule_sink 关联表）。
+# ---------------------------------------------------
+class RuleTrigger(TypedDict, total=False):
+  """触发规则匹配条件：条件间为 AND，缺省/空 = 任意不约束"""
+  source: str  # 触发源类型，当前仅 'capture'（预留 timer/file/test_run）
+  method: List[str]  # HTTP 方法列表；空 = 任意
+  url_pattern: str  # url 正则，复用 is_url_match 语义；必填谓词，空 = 不匹配
+  response_status: Union[int, List[int]]  # 响应状态：int/数组精确（'Nxx' 形态已下线）；缺省 = 任意响应
+
+
+class RuleEvent(TypedDict, total=False):
+  """命中后产出事件的语义封装"""
+  type: str  # 事件类型（订阅/分发键，词表 capture_event_type.code），约定点分隔如 'order.paid'
+  description: str  # 「发生了什么 + 建议动作」语义描述；决策留给外部 agent
+
+
+class RuleDispatch(TypedDict, total=False):
+  """事件投递策略"""
+  cooldown_seconds: Union[int, float]  # 同 key 抑制窗口（秒）；窗口内命中只计数不 emit
+  sinks: List[str]  # 投递目标 code 列表（capture.db agent_sink.code）；缺省/空 = 不投递
+
+
+class CaptureRule(TypedDict, total=False):
+  """
+  抓包触发规则（watch 订阅）
+
+  存储于 capture.db capture_rule 表，装配期 CaptureDB.list_rules 读出快照。
+  """
+  id: str  # 规则稳定身份（dedupe_key/cooldown 成分；改名不动）
+  name: str  # 展示名
+  enabled: bool  # 默认 true；装配侧过滤不进评估循环
+  trigger: RuleTrigger
+  event: RuleEvent
+  dispatch: RuleDispatch
+
+
+class CaptureEventPayload(TypedDict, total=False):
+  """
+  跨进程事件载荷（mp.Queue 传输 dict）
+
+  将来 webhook sink 直接序列化同一份 dict。
+  """
+  event_type: str  # 事件类型（agent 订阅键）
+  rule_id: str  # 规则身份（管理面句柄）
+  rule_name: str
+  description: str
+  session_id: str
+  method: str
+  url: str
+  status_code: int
+  dedupe_key: str  # md5(rule_id + method + url + sorted_params)，含 rule_id 防跨规则折叠
+  params_trunc: str  # 请求参数脱敏+截断（≤2048 字符）
+  resp_md5: str
+  resp_size: int
+  resp_excerpt: str  # 响应文本脱敏+截断（≤2048 字符）；非文本类响应留空
+  suppressed_count: int  # cooldown 窗口内被压制的重复命中数
+  hit_at: str  # 命中时刻 'YYYY-MM-DD HH:MM:SS.mmm'
 
 
 class MitmproxyRunConfig(TypedDict, total=False):
   """
-  mitmproxy 运行配置文件结构
+  mitmproxy 运行配置文件结构（父进程装配 → share_dict 下传子进程）
   """
   host: str
   port: int
   work_dir: str
   mitmproxy_log: bool
   session_id: str  # 抓包会话 id（父进程铸造传入，缺省时子进程自铸兜底）
+  capture_rules: List[CaptureRule]  # watch 规则快照（父进程自 capture.db 读出；子进程零存储接触）
 
 
 # 抓包缓存数据结构: {search_key: {md5_key: ApiRecord, ...}, ...}
@@ -80,67 +147,3 @@ class CapturePhase(Enum):
 class CaptureConsumer(Protocol):
   def handle(self, phase: CapturePhase, flow: 'http.HTTPFlow') -> None: ...
   def flush(self) -> None: ...
-
-
-# ---------------------------------------------------
-# watch 触发订阅：规则与事件结构
-#
-# trigger / event / dispatch 三层 = 「触发 → 语义封装 → 投递」结构，
-# 各层独立演进：trigger 将来加 source 类型/JSON 断言，event 为跨源通用事件包，
-# dispatch 将来加 sinks 投递目标。
-# ---------------------------------------------------
-class RuleTrigger(TypedDict, total=False):
-  """触发规则匹配条件：条件间为 AND，缺省/空 = 任意不约束"""
-  source: str  # 触发源类型，当前仅 'capture'（预留 timer/file/test_run）
-  method: List[str]  # HTTP 方法列表；空 = 任意
-  url_pattern: str  # url 正则，复用 is_url_match 语义；必填谓词，空 = 不匹配
-  response_status: Union[int, List[int], str]  # 响应状态：int/数组精确、'2xx' 前缀通配；缺省 = 任意响应
-
-
-class RuleEvent(TypedDict, total=False):
-  """命中后产出事件的语义封装"""
-  type: str  # 事件枚举（订阅/分发键），约定点分隔如 'order.paid'
-  description: str  # 「发生了什么 + 建议动作」语义描述；决策留给外部 agent
-
-
-class RuleDispatch(TypedDict, total=False):
-  """事件投递策略"""
-  cooldown_seconds: Union[int, float]  # 同 key 抑制窗口（秒）；窗口内命中只计数不 emit
-  sinks: List[str]  # 投递目标名（BUILTIN_AGENT_SINKS 键）；缺省/空 = 不投递
-
-
-class CaptureRule(TypedDict, total=False):
-  """
-  抓包触发规则（watch 订阅）
-
-  v1 为 lib/capture/rules.py BUILTIN_WATCH_RULES 内置常量；外置 JSON 为后续迭代。
-  """
-  id: str  # 规则稳定身份（dedupe_key/cooldown 成分；改名不动）
-  name: str  # 展示名
-  enabled: bool  # 默认 true；装配侧过滤不进评估循环
-  trigger: RuleTrigger
-  event: RuleEvent
-  dispatch: RuleDispatch
-
-
-class CaptureEventPayload(TypedDict, total=False):
-  """
-  跨进程事件载荷（mp.Queue 传输 dict）
-
-  将来 webhook sink 直接序列化同一份 dict。
-  """
-  event_type: str  # 事件枚举（agent 订阅键）
-  rule_id: str  # 规则身份（管理面句柄）
-  rule_name: str
-  description: str
-  session_id: str
-  method: str
-  url: str
-  status_code: int
-  dedupe_key: str  # md5(rule_id + method + url + sorted_params)，含 rule_id 防跨规则折叠
-  params_trunc: str  # 请求参数截断（≤2048 字符）
-  resp_md5: str
-  resp_size: int
-  resp_excerpt: str  # 响应文本截断（≤2048 字符）；非文本类响应留空
-  suppressed_count: int  # cooldown 窗口内被压制的重复命中数
-  hit_at: str  # 命中时刻 'YYYY-MM-DD HH:MM:SS.mmm'

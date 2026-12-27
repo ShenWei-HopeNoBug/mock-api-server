@@ -49,27 +49,31 @@ class TestBuildRuleSinkMap:
     ]
     assert _build_rule_sink_map(rules) == {}
 
-  def test_filters_invalid_name_entries(self):
+  def test_filters_invalid_code_entries(self):
     mapping = _build_rule_sink_map([_rule(sinks=['inbox', '', 7])])
     assert mapping == {'test.rule': ['inbox']}
 
 
 class TestCreateAgentDispatcher:
-  def test_disabled_gate_returns_none(self, monkeypatch):
-    monkeypatch.setattr(cfg, 'AGENT_DISPATCH_ENABLED', False)
-    assert create_agent_dispatcher([_rule(sinks=['inbox'])]) is None
+  def test_disabled_gate_returns_none(self):
+    assert create_agent_dispatcher([_rule(sinks=['inbox'])], {}, enabled=False) is None
 
   def test_no_referenced_sinks_returns_none(self):
-    assert create_agent_dispatcher([_rule()]) is None
+    assert create_agent_dispatcher([_rule()], {}, enabled=True) is None
 
-  def test_undefined_sink_name_returns_none(self, monkeypatch):
-    monkeypatch.setattr(cfg, 'BUILTIN_AGENT_SINKS', {})
-    assert create_agent_dispatcher([_rule(sinks=['ghost'])]) is None
+  def test_undefined_sink_code_returns_none(self):
+    assert create_agent_dispatcher([_rule(sinks=['ghost'])], {}, enabled=True) is None
 
-  def test_builds_only_referenced_sinks(self, monkeypatch, tmp_work_dir):
-    monkeypatch.setitem(cfg.BUILTIN_AGENT_SINKS, 'inbox', _sink_config(tmp_work_dir))
-    monkeypatch.setitem(cfg.BUILTIN_AGENT_SINKS, 'lonely', _sink_config(tmp_work_dir))
-    dispatcher = create_agent_dispatcher([_rule(sinks=['inbox'])])
+  def test_disabled_sink_skipped(self, tmp_work_dir):
+    sinks = {'inbox': _sink_config(tmp_work_dir, enabled=False)}
+    assert create_agent_dispatcher([_rule(sinks=['inbox'])], sinks, enabled=True) is None
+
+  def test_builds_only_referenced_sinks(self, tmp_work_dir):
+    sinks = {
+      'inbox': _sink_config(tmp_work_dir),
+      'lonely': _sink_config(tmp_work_dir),
+    }
+    dispatcher = create_agent_dispatcher([_rule(sinks=['inbox'])], sinks, enabled=True)
     try:
       assert dispatcher is not None
       # 未被规则引用的 lonely 不实例化（不占 worker 线程）

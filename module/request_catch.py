@@ -11,6 +11,7 @@ from mitmproxy.tools.dump import DumpMaster
 from app_types.mitmproxy_types import (
   CaptureConsumer,
   CapturePhase,
+  CaptureRule,
   IncludePath,
   MitmproxyConfig,
 )
@@ -19,7 +20,6 @@ from config.work_file import (
   MITMPROXY_CONFIG_PATH,
 )
 from lib.capture import (
-  BUILTIN_WATCH_RULES,
   DEFAULT_FLUSH_BATCH_SIZE,
   ApiRecordConsumer,
   FlowDispatcher,
@@ -40,14 +40,15 @@ class RequestRecorder:
       ready_event: Optional[EventType] = None,
       stop_event: Optional[EventType] = None,
       session_id: str = '',
-      event_queue: Optional[Queue] = None
+      event_queue: Optional[Queue] = None,
+      capture_rules: Optional[List[CaptureRule]] = None,
   ):
     # 工作目录
     self.work_dir: str = work_dir
     # SQLite 数据库路径
     self.db_path: str = f'{work_dir}{DB_DATA_PATH}'
-    # MockDB 实例（注入全部消费者共享）
-    self.mock_db: MockDB = MockDB(self.db_path)
+    # MockDB 实例（录制订阅开时 init 懒建；watch-only 会话零 DB 接触）
+    self.mock_db: Optional[MockDB] = None
     # 抓包服务 master 实例
     self.mitmproxy_master: Optional[DumpMaster] = None
     # 就绪信号 Event（跨进程，running 钩子触发后通知父进程服务已启动完毕）
@@ -71,6 +72,8 @@ class RequestRecorder:
     self.capture_watch: bool = False
     # watch 订阅的事件出进程 queue（未开 watch 时可为 None）
     self.event_queue: Optional[Queue] = event_queue
+    # watch 规则快照（父进程自 capture.db 读出经 share_dict 下传；缺省 = 空规则集）
+    self.capture_rules: List[CaptureRule] = capture_rules or []
     # flow 事件派发器（init 装配消费者）
     self.dispatcher: Optional[FlowDispatcher] = None
 
@@ -92,6 +95,8 @@ class RequestRecorder:
     # 装配消费者：record/watch 两开关正交组合（注册序即派发/收尾序：先 API 后静态再触发）
     consumers: List[CaptureConsumer] = []
     if self.capture_record:
+      # 录制库懒建：watch-only 会话不触 mock.db（E2：触发管线零存储接触）
+      self.mock_db = MockDB(self.db_path)
       consumers += [
         ApiRecordConsumer(
           mock_db=self.mock_db,
@@ -110,7 +115,7 @@ class RequestRecorder:
       ]
     if self.capture_watch:
       consumers.append(RuleMatchConsumer(
-        rules=BUILTIN_WATCH_RULES,
+        rules=self.capture_rules,
         event_queue=self.event_queue,
         session_id=self.session_id,
       ))
@@ -187,8 +192,9 @@ class RequestRecorder:
         pass
 
     # 批量写入完成后关闭连接，触发 SQLite 自动 checkpoint 将 -wal 合并回主库
-    # mitmproxy 进程为"用完即关"，运行期间不再访问 DB
-    self.mock_db.close()
+    # mitmproxy 进程为"用完即关"，运行期间不再访问 DB（watch-only 会话未建库跳过）
+    if self.mock_db is not None:
+      self.mock_db.close()
 
   # 检查停止信号，收到信号后不再保存任何数据（关闭职责由轮询任务负责）
   def __check_stop_signal(self) -> bool:

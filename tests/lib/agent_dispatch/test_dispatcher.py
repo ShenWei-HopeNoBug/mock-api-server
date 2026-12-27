@@ -25,9 +25,9 @@ def _payload(rule_id='test.rule', **kw) -> CaptureEventPayload:
   return base
 
 
-def _sink(name='s1') -> DevinCliSink:
+def _sink(code='s1') -> DevinCliSink:
   # 不 start：dispatch 只入队不起线程；devin_path 用本文件保证 available
-  return DevinCliSink(name=name, session_id='s', workdir='.', devin_path=__file__)
+  return DevinCliSink(code=code, session_id='s', workdir='.', devin_path=__file__)
 
 
 class TestAgentDispatcher:
@@ -48,13 +48,13 @@ class TestAgentDispatcher:
     dispatcher = AgentDispatcher(sinks={}, rule_sink_map={'test.rule': ['ghost']})
     dispatcher.dispatch(_payload())
     dispatcher.dispatch(_payload())
-    # 同一未知 sink 名只记一次告警节流
+    # 同一未知 sink code 只记一次告警节流
     assert dispatcher._unusable_warned == {'ghost'}
 
   def test_unavailable_sink_skips_and_warns(self, monkeypatch):
     monkeypatch.setattr('lib.agent_dispatch.devin_cli._devin_candidates', lambda: [])
     monkeypatch.setattr('lib.agent_dispatch.devin_cli.shutil.which', lambda name: None)
-    sink = DevinCliSink(name='bad', session_id='s', workdir='.', devin_path='Z:\\none\\devin.exe')
+    sink = DevinCliSink(code='bad', session_id='s', workdir='.', devin_path='Z:\\none\\devin.exe')
     dispatcher = AgentDispatcher(sinks={'inbox': sink}, rule_sink_map={'test.rule': ['inbox']})
     dispatcher.dispatch(_payload())
     assert sink.queue.qsize() == 0

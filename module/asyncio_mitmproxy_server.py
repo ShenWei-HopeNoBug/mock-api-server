@@ -42,6 +42,7 @@ async def mitmproxy_task(
     ready_event=ready_event,
     session_id=mitmproxy_config.get('session_id') or '',
     event_queue=event_queue,
+    capture_rules=mitmproxy_config.get('capture_rules'),
   )
   addons = [request_recorder]
 

@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 import datetime
+import json
 import queue
+import re
 import time
 from multiprocessing.queues import Queue
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from mitmproxy import http
 
@@ -17,6 +19,41 @@ from lib.capture.constants import PAYLOAD_TRUNC_LIMIT
 from lib.capture.rules import match_capture_rule
 from lib.logger_lib import CATCH_LOGGER
 from lib.utils_lib import JsonFormat, create_md5
+
+# 敏感键名黑名单（子串匹配、大小写不敏感）：键名命中即掩码其值为 '***'
+# 覆盖密码/令牌/密钥/凭据头/会话凭据；结构保留（键在值脱），agent 仍知字段存在
+SENSITIVE_KEY_PATTERN = re.compile(
+    r'password|passwd|pwd|token|secret|cookie|authorization|session', re.IGNORECASE)
+# 敏感键值对兜底正则（非良构 JSON 走此）：兼容 k=v 与 "k":v 两种形态，
+# 键名命中黑名单（可带引号/点/连字符）时值段替换 '***'
+_SENSITIVE_FORM_PATTERN = re.compile(
+    r'(?i)(["\']?[\w.-]*(?:password|passwd|pwd|token|secret|cookie|authorization|session)'
+    r'[\w.-]*["\']?\s*[=:]\s*["\']?)[^&\s;"\',}\]]*')
+
+
+# 敏感字段脱敏：JSON 形态解析后按键名黑名单递归掩码；非 JSON 按 k=v / "k":v 形态正则掩码（B1）
+def mask_sensitive(text: str) -> str:
+  if not text:
+    return text
+  stripped = text.strip()
+  if stripped.startswith('{') or stripped.startswith('['):
+    try:
+      return json.dumps(_mask_sensitive_data(json.loads(stripped)), ensure_ascii=False)
+    except (json.JSONDecodeError, TypeError, RecursionError):
+      pass  # 非良构 JSON 落 form 形态兜底
+  return _SENSITIVE_FORM_PATTERN.sub(r'\1***', text)
+
+
+# 递归掩码：dict 键名命中黑名单值置 '***'（该子树不再递归），其余值递归；list 逐项递归
+def _mask_sensitive_data(data: Any) -> Any:
+  if isinstance(data, dict):
+    return {
+      k: '***' if SENSITIVE_KEY_PATTERN.search(k) else _mask_sensitive_data(v)
+      for k, v in data.items()
+    }
+  if isinstance(data, list):
+    return [_mask_sensitive_data(item) for item in data]
+  return data
 
 
 # 触发规则消费者：订阅 RESPONSE 事件，规则命中后向事件 queue 发事件包
@@ -128,10 +165,10 @@ class RuleMatchConsumer:
       'url': url,
       'status_code': status_code,
       'dedupe_key': dedupe_key,
-      'params_trunc': (params or '')[:PAYLOAD_TRUNC_LIMIT],
+      'params_trunc': mask_sensitive(params or '')[:PAYLOAD_TRUNC_LIMIT],
       'resp_md5': resp_md5,
       'resp_size': resp_size,
-      'resp_excerpt': resp_excerpt,
+      'resp_excerpt': mask_sensitive(resp_excerpt)[:PAYLOAD_TRUNC_LIMIT],
       'suppressed_count': 0,
       'hit_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')[:-3],
     }

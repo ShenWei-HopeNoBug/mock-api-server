@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# watch 事件 → sink 路由分发器：按规则 dispatch.sinks 名单把事件载荷投到具名 sink
+# watch 事件 → sink 路由分发器：按规则 dispatch.sinks 名单把事件载荷投到指定 sink
 from typing import Dict, List, Set
 
 from app_types.mitmproxy_types import CaptureEventPayload
@@ -8,14 +8,14 @@ from lib.logger_lib import APP_LOGGER
 
 
 class AgentDispatcher:
-  """按规则 sinks 名单路由事件载荷到具名 sink；渲染/spawn/重试归 sink 自治"""
+  """按规则 sinks 名单路由事件载荷到指定 sink；渲染/spawn/重试归 sink 自治"""
 
   def __init__(self, sinks: Dict[str, DevinCliSink], rule_sink_map: Dict[str, List[str]]) -> None:
-    # 具名 sink 执行体集
+    # sink code → 执行体集
     self._sinks = sinks
-    # rule_id → sink 名名单（装配期提取，仅含有 sinks 的启用规则）
+    # rule_id → sink code 名单（装配期提取，仅含有 sinks 的启用规则）
     self._rule_sink_map = rule_sink_map
-    # 未装配/不可用 sink 的告警节流集（每名只 warn 一次）
+    # 未装配/不可用 sink 的告警节流集（每 code 只 warn 一次）
     self._unusable_warned: Set[str] = set()
 
   # 启动全部 sink worker
@@ -25,16 +25,16 @@ class AgentDispatcher:
 
   # 事件分发（reader 线程内调用）：按 payload.rule_id 查名单逐 sink 入队；失败不回流主链路
   def dispatch(self, payload: CaptureEventPayload) -> None:
-    names = self._rule_sink_map.get(payload.get('rule_id', ''), [])
-    for name in names:
-      sink = self._sinks.get(name)
+    codes = self._rule_sink_map.get(payload.get('rule_id', ''), [])
+    for code in codes:
+      sink = self._sinks.get(code)
       if sink is None or not sink.available:
-        if name not in self._unusable_warned:
-          self._unusable_warned.add(name)
+        if code not in self._unusable_warned:
+          self._unusable_warned.add(code)
           reason = '未装配' if sink is None else '不可用'
           APP_LOGGER.warning(
             'agent sink {}（{}），规则 {} 事件跳过投递'.format(
-              reason, name, payload.get('rule_id', '')))
+              reason, code, payload.get('rule_id', '')))
         continue
       sink.put(payload)
 

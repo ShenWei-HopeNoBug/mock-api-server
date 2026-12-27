@@ -1,0 +1,56 @@
+# -*- coding: utf-8 -*-
+from lib.capture.rule_match import mask_sensitive
+
+
+class TestMaskSensitive:
+  def test_json_keys_masked(self):
+    out = mask_sensitive('{"username": "u1", "password": "p@ss", "token": "t0k"}')
+    assert '"username": "u1"' in out
+    assert '"password": "***"' in out
+    assert '"token": "***"' in out
+    assert 'p@ss' not in out and 't0k' not in out
+
+  def test_json_nested_and_list(self):
+    out = mask_sensitive(
+      '{"data": {"access_token": "abc"}, "items": [{"secret": "s1"}, {"k": "v"}]}')
+    assert '"access_token": "***"' in out
+    assert '"secret": "***"' in out
+    assert '"k": "v"' in out
+    assert 'abc' not in out and 's1' not in out
+
+  def test_json_case_insensitive_key(self):
+    out = mask_sensitive('{"PASSWORD": "x", "Authorization": "Bearer y"}')
+    assert '"PASSWORD": "***"' in out
+    assert '"Authorization": "***"' in out
+
+  def test_json_top_level_list(self):
+    out = mask_sensitive('[{"pwd": "x"}, 1]')
+    assert '"pwd": "***"' in out
+
+  def test_form_encoded_masked(self):
+    out = mask_sensitive('a=1&access_token=xyz&b=2')
+    assert 'a=1' in out and 'b=2' in out
+    assert 'access_token=***' in out
+    assert 'xyz' not in out
+
+  def test_form_key_substring_match(self):
+    # 键名子串匹配：session_id/refreshToken 等复合键名也掩码
+    out = mask_sensitive('session_id=s123&refreshToken=rt&ok=1')
+    assert 'session_id=***' in out
+    assert 'refreshToken=***' in out
+    assert 'ok=1' in out
+
+  def test_malformed_json_falls_back_to_form(self):
+    out = mask_sensitive('{"token": "abc"broken')
+    assert 'abc' not in out
+    assert '***' in out
+
+  def test_plain_text_untouched(self):
+    assert mask_sensitive('hello world') == 'hello world'
+    assert mask_sensitive('') == ''
+
+  def test_sensitive_value_keeps_structure(self):
+    # 结构保留：键在值脱，agent 仍知字段存在
+    out = mask_sensitive('{"user": "u", "cookie": "c1"}')
+    assert '"user": "u"' in out
+    assert '"cookie"' in out

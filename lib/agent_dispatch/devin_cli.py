@@ -69,7 +69,7 @@ class DevinCliSink:
 
   def __init__(
       self,
-      name: str,
+      code: str,
       session_id: str,
       workdir: str,
       devin_path: str = '',
@@ -77,7 +77,8 @@ class DevinCliSink:
       queue_cap: int = 50,
       runner: Optional[SpawnRunner] = None,
   ) -> None:
-    self.name = name
+    # 稳定标识（agent_sink.code）：日志标签兼身份
+    self.code = code
     self.session_id = session_id
     self.workdir = workdir
     self.retry_seconds = retry_seconds
@@ -98,14 +99,14 @@ class DevinCliSink:
       if os.path.isfile(configured):
         return configured
       APP_LOGGER.warning(
-        'agent sink {} devin_path 指向文件不存在（{}），回落自动探测'.format(self.name, configured))
+        'agent sink {} devin_path 指向文件不存在（{}），回落自动探测'.format(self.code, configured))
     found = shutil.which('devin') or shutil.which('devin.exe')
     if found:
       return found
     for candidate in _devin_candidates():
       if os.path.isfile(candidate):
         return candidate
-    APP_LOGGER.warning('agent sink {} 未探测到 devin 可执行文件，投递不可用'.format(self.name))
+    APP_LOGGER.warning('agent sink {} 未探测到 devin 可执行文件，投递不可用'.format(self.code))
     return None
 
   # 启动 worker 线程（幂等；不可用 sink 不进场）
@@ -113,7 +114,7 @@ class DevinCliSink:
     if not self.available or self._thread is not None:
       return
     self._thread = threading.Thread(
-      target=self._run, daemon=True, name='agent-sink-{}'.format(self.name))
+      target=self._run, daemon=True, name='agent-sink-{}'.format(self.code))
     self._thread.start()
 
   # 事件入队：满则丢最旧腾位（驻留旧事件时效最差），告警节流同款
@@ -134,7 +135,7 @@ class DevinCliSink:
     self.dropped_count += 1
     # 节流告警：首次及每满百次丢弃打一次，防刷日志
     if self.dropped_count == 1 or self.dropped_count % 100 == 0:
-      APP_LOGGER.warning('agent sink {} 队列溢出丢最旧事件（累计 {}）'.format(self.name, self.dropped_count))
+      APP_LOGGER.warning('agent sink {} 队列溢出丢最旧事件（累计 {}）'.format(self.code, self.dropped_count))
 
   # 停 worker（幂等）：置位后短 join 即返；在途 spawn 与残余待发随线程消亡丢弃
   def stop(self) -> None:
@@ -145,7 +146,7 @@ class DevinCliSink:
       thread.join(timeout=3)
     leftover = self.queue.qsize()
     if leftover:
-      APP_LOGGER.info('agent sink {} 停止，丢弃待发 {} 条'.format(self.name, leftover))
+      APP_LOGGER.info('agent sink {} 停止，丢弃待发 {} 条'.format(self.code, leftover))
 
   # 当前待发数（队列内；worker 手上的批不计，观测近似够用）
   def pending_count(self) -> int:
@@ -165,10 +166,10 @@ class DevinCliSink:
       # 发送前并入驻留期新到事件：下一次 spawn 聚合发送
       pending.extend(self._drain_queue())
       message = render_digest(pending) if len(pending) > 1 else render_prompt(pending[0])
-      code, output = self._spawn(message)
-      if code == 0:
+      exit_code, output = self._spawn(message)
+      if exit_code == 0:
         APP_LOGGER.info(
-          'agent sink {} → {} 投递成功（{} 条）'.format(self.name, self.session_id, len(pending)))
+          'agent sink {} → {} 投递成功（{} 条）'.format(self.code, self.session_id, len(pending)))
         pending.clear()
         error_retries = 0
         locked = False
@@ -179,7 +180,7 @@ class DevinCliSink:
           locked = True
           APP_LOGGER.info(
             'agent sink {} 目标会话被占用（session_locked），驻留每 {}s 重试'.format(
-              self.name, self.retry_seconds))
+              self.code, self.retry_seconds))
         self._stopping.wait(self.retry_seconds)
         continue
       error_retries += 1
@@ -187,13 +188,13 @@ class DevinCliSink:
         self.dropped_count += len(pending)
         APP_LOGGER.warning(
           'agent sink {} 投递连续失败 {} 次，丢弃待发 {} 条（exit {}）'.format(
-            self.name, error_retries, len(pending), code))
+            self.code, error_retries, len(pending), exit_code))
         pending.clear()
         error_retries = 0
         continue
       APP_LOGGER.warning(
         'agent sink {} 投递失败（exit {}），第 {}/{} 次重试'.format(
-          self.name, code, error_retries, MAX_ERROR_RETRIES))
+          self.code, exit_code, error_retries, MAX_ERROR_RETRIES))
       self._stopping.wait(min(30.0, self.retry_seconds))
 
   # 排空当前队列快照（有界：get_nowait 到空即止）

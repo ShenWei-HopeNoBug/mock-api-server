@@ -9,7 +9,7 @@ from collections import deque
 from multiprocessing import Event, Process, Queue
 from multiprocessing.synchronize import Event as EventType
 from queue import Empty
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -28,12 +28,13 @@ from PySide6.QtWidgets import (
 )
 
 import app_env
+from app_types.agent_dispatch_types import DevinCliSinkConfig
 from app_types.app_gui_types import AppServerRunningData
 from app_types.mcp_server_types import McpServerRunConfig
-from app_types.mitmproxy_types import CaptureEventPayload, MitmproxyRunConfig
+from app_types.mitmproxy_types import CaptureEventPayload, CaptureRule, MitmproxyRunConfig
 from config.menu import EDIT, FILE, HELP
 from config.theme import qc
-from config.work_file import DEFAULT_WORK_DIR, STATIC_DIR
+from config.work_file import CAPTURE_DB_PATH, DEFAULT_WORK_DIR, STATIC_DIR
 from lib.agent_dispatch import AgentDispatcher, create_agent_dispatcher
 from lib.app_lib import (
   is_app_server_running,
@@ -41,8 +42,12 @@ from lib.app_lib import (
   set_menu_config,
   set_menu_item_disabled,
 )
-from lib.capture import BUILTIN_WATCH_RULES, is_capture_watch_enabled
-from lib.db import MockDBCache
+from lib.capture import (
+  WATCH_EVENT_QUEUE_CAP,
+  is_agent_dispatch_enabled,
+  is_capture_watch_enabled,
+)
+from lib.db import CaptureDB, MockDBCache
 from lib.decorate import create_thread, error_catch
 from lib.download_lib import download_server_static
 from lib.logger_lib import APP_LOGGER, get_log_queue, shutdown_logging
@@ -674,14 +679,18 @@ class MainWindow(QMainWindow, Ui_MainWindow):
     if self._managed_browser_session:
       sweep_orphans(get_profile_dir(self.work_dir))
 
-    # watch 触发订阅会话快照：开时才建事件 queue，关 = 管线新基建完全不进场
+    # watch 触发订阅会话快照：开时才建事件 queue 并读 capture.db，关 = 管线新基建完全不进场
     self._watch_session = is_capture_watch_enabled(self.work_dir)
+    capture_rules: List[CaptureRule] = []
     if self._watch_session:
-      self._watch_event_queue = Queue()
+      self._watch_event_queue = Queue(maxsize=WATCH_EVENT_QUEUE_CAP)
       self._watch_hit_count = 0
       self._recent_events.clear()
-      # agent 投递装配：无规则引用 sink / 无可用 sink 返回 None = 基建不进场
-      self._agent_dispatcher = create_agent_dispatcher(BUILTIN_WATCH_RULES)
+      # capture.db 装配快照：启用规则 + sink 集（本次会话冻结，改库重启抓包生效）
+      capture_rules, sinks = self._load_capture_snapshot()
+      # agent 投递装配：总闸关 / 无规则引用 / 无可用 sink 返回 None = 基建不进场
+      self._agent_dispatcher = create_agent_dispatcher(
+        capture_rules, sinks, is_agent_dispatch_enabled(self.work_dir))
 
     # 网络监听端口检查
     if is_local_port_occupied(self.catch_server_port):
@@ -701,6 +710,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       "work_dir": self.work_dir,
       "mitmproxy_log": app_env.MITMPROXY_LOG,
       "session_id": self.mitmproxy_session_id,
+      "capture_rules": capture_rules,
     }
 
     # 创建跨进程停止信号 Event
@@ -910,6 +920,18 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       if item is None:
         continue
       self._dispatch_watch_event(item)
+
+  # 读取 capture.db 装配快照：启用规则集 + sink 集（读库异常按空回落 + 告警，不阻塞抓包启动）
+  def _load_capture_snapshot(self) -> Tuple[List[CaptureRule], Dict[str, DevinCliSinkConfig]]:
+    try:
+      db = CaptureDB(os.path.abspath(f'{self.work_dir}{CAPTURE_DB_PATH}'))
+      try:
+        return db.list_rules(enabled_only=True), db.list_sinks(enabled_only=True)
+      finally:
+        db.close()
+    except Exception as e:
+      APP_LOGGER.error(f'读取 capture.db 配置快照失败：{e}（按空配置装配）', exc_info=True)
+      return [], {}
 
   # 事件 sink 分发：日志行 + 内存缓冲 + 徽章（reader 线程内执行，emit 经 Qt 队列回主线程）
   def _dispatch_watch_event(self, item: Dict) -> None:

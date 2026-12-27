@@ -104,7 +104,8 @@ WORK_FILE_DICT = {
       "managed_browser": False,
       "managed_browser_kind": "auto",
       "capture_record": True,
-      "capture_watch": False
+      "capture_watch": False,
+      "agent_dispatch": False
     }
   },
   # ---------------------------------------------------

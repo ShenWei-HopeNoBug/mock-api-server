@@ -52,7 +52,7 @@ def _wait_for(predicate, timeout=5.0) -> bool:
 def _make_sink(runner, retry_seconds=0.05, queue_cap=50) -> DevinCliSink:
   # devin_path 指向本测试文件即视为探测成功，不触真 devin
   return DevinCliSink(
-    name='test_sink',
+    code='test_sink',
     session_id='sess-x',
     workdir='.',
     devin_path=__file__,
@@ -155,7 +155,7 @@ class TestDevinCliSinkQueue:
     monkeypatch.setattr('lib.agent_dispatch.devin_cli._devin_candidates', lambda: [])
     monkeypatch.setattr('lib.agent_dispatch.devin_cli.shutil.which', lambda name: None)
     sink = DevinCliSink(
-      name='bad', session_id='s', workdir='.', devin_path='Z:\\nonexistent\\devin.exe',
+      code='bad', session_id='s', workdir='.', devin_path='Z:\\nonexistent\\devin.exe',
       runner=_FakeRunner([]))
     assert sink.available is False
     sink.start()

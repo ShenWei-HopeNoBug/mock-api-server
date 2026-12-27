@@ -137,6 +137,11 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     capture_watch = self.mitmproxy_config_manager.get(key='capture_watch')
     self.captureWatchCheckBox.setChecked(capture_watch is True)
 
+    # agent 投递总闸回填（缺失/非法回落不勾选；投递是付费副作用，安全向默认）
+    agent_dispatch = self.mitmproxy_config_manager.get(key='agent_dispatch')
+    self.agentDispatchCheckBox.setChecked(agent_dispatch is True)
+    self.agentDispatchCheckBox.setEnabled(capture_watch is True)
+
     # http_path 编辑模组
     http_path_edit_weight = ListEditModule(
       self,
@@ -172,6 +177,8 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.managedBrowserCheckBox.toggled.connect(self.managedBrowserKindComboBox.setEnabled)
     # 录制订阅关闭时其名下控件一并禁用（归属式置灰：控件属于录制侧，与触发订阅无关）
     self.captureRecordCheckBox.toggled.connect(self._refresh_record_widgets)
+    # 监控关闭时投递总闸置灰（无事件源投递无意义；保留勾选值）
+    self.captureWatchCheckBox.toggled.connect(self.agentDispatchCheckBox.setEnabled)
 
   # 录制订阅控件置灰矩阵：录制关闭时其名下控件（过滤条件/边抓边存/阈值）一并禁用
   def _refresh_record_widgets(self) -> None:
@@ -222,6 +229,10 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.mitmproxy_config_manager.set(
       key='capture_watch',
       value=self.captureWatchCheckBox.isChecked(),
+    )
+    self.mitmproxy_config_manager.set(
+      key='agent_dispatch',
+      value=self.agentDispatchCheckBox.isChecked(),
     )
     self.close()
 

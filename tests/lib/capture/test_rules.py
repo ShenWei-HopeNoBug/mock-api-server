@@ -1,10 +1,8 @@
 # -*- coding: utf-8 -*-
-import re
-
 from app_types.mitmproxy_types import CaptureRule
 from config.work_file import MITMPROXY_CONFIG_PATH
 from lib.capture import (
-  BUILTIN_WATCH_RULES,
+  is_agent_dispatch_enabled,
   is_capture_watch_enabled,
   match_capture_rule,
 )
@@ -29,31 +27,6 @@ def _write_mitmproxy_config(work_dir: str, data: dict) -> None:
     fl.write(JsonFormat.dumps(data))
 
 
-class TestBuiltinWatchRules:
-  def test_rules_legal(self):
-    # 内置规则集合法性断言：替代外置文件校验位，编译期 fail-visible
-    ids = [r.get('id') for r in BUILTIN_WATCH_RULES]
-    assert len(ids) == len(set(ids))
-    for rule in BUILTIN_WATCH_RULES:
-      assert rule.get('id') and rule.get('name')
-      assert isinstance(rule.get('enabled'), bool)
-      trigger = rule.get('trigger') or {}
-      assert trigger.get('url_pattern')
-      re.compile(trigger['url_pattern'])
-      event = rule.get('event') or {}
-      assert event.get('type')
-      cooldown = (rule.get('dispatch') or {}).get('cooldown_seconds', 0)
-      assert isinstance(cooldown, (int, float)) and cooldown >= 0
-
-  def test_builtin_rule_matches_its_pattern(self):
-    rule = BUILTIN_WATCH_RULES[0]
-    hit_url = 'https://www.dreamshopai.com/dreammirror-admin/user/v1/login'
-    assert match_capture_rule(rule, 'POST', hit_url, 200)
-    assert not match_capture_rule(rule, 'GET', hit_url, 200)
-    assert not match_capture_rule(rule, 'POST', 'https://www.dreamshopai.com/other', 200)
-    assert not match_capture_rule(rule, 'POST', hit_url, 500)
-
-
 class TestMatchCaptureRule:
   def test_method_empty_allows_any(self):
     rule = _rule({'method': []})
@@ -74,15 +47,12 @@ class TestMatchCaptureRule:
     assert match_capture_rule(rule, 'GET', 'https://api.example.com/u', 204)
     assert not match_capture_rule(rule, 'GET', 'https://api.example.com/u', 500)
 
-  def test_status_prefix_wildcard(self):
+  def test_status_str_form_dropped(self):
+    # 'Nxx' 通配/数字字符串形态已随库存 JSON int 数组下线：str 输入永不命中
     rule = _rule({'response_status': '2xx'})
-    assert match_capture_rule(rule, 'GET', 'https://api.example.com/u', 204)
-    assert not match_capture_rule(rule, 'GET', 'https://api.example.com/u', 301)
-
-  def test_status_numeric_string(self):
+    assert not match_capture_rule(rule, 'GET', 'https://api.example.com/u', 204)
     rule = _rule({'response_status': '404'})
-    assert match_capture_rule(rule, 'GET', 'https://api.example.com/u', 404)
-    assert not match_capture_rule(rule, 'GET', 'https://api.example.com/u', 200)
+    assert not match_capture_rule(rule, 'GET', 'https://api.example.com/u', 404)
 
   def test_status_default_allows_any(self):
     # 缺省 response_status = 任意响应
@@ -116,3 +86,19 @@ class TestIsCaptureWatchEnabled:
   def test_invalid_falls_back_false(self, tmp_work_dir):
     _write_mitmproxy_config(tmp_work_dir, {'capture_watch': 'yes'})
     assert is_capture_watch_enabled(tmp_work_dir) is False
+
+
+class TestIsAgentDispatchEnabled:
+  def test_missing_falls_back_false(self, tmp_work_dir):
+    _write_mitmproxy_config(tmp_work_dir, {})
+    assert is_agent_dispatch_enabled(tmp_work_dir) is False
+
+  def test_true_and_false(self, tmp_work_dir):
+    _write_mitmproxy_config(tmp_work_dir, {'agent_dispatch': True})
+    assert is_agent_dispatch_enabled(tmp_work_dir) is True
+    _write_mitmproxy_config(tmp_work_dir, {'agent_dispatch': False})
+    assert is_agent_dispatch_enabled(tmp_work_dir) is False
+
+  def test_invalid_falls_back_false(self, tmp_work_dir):
+    _write_mitmproxy_config(tmp_work_dir, {'agent_dispatch': 'yes'})
+    assert is_agent_dispatch_enabled(tmp_work_dir) is False
