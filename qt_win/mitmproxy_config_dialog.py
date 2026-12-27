@@ -195,7 +195,9 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
   # 打开「监控与投递配置」webview 弹窗（capture.db 三实体管理；watch 关也可预配置）
   # 宿主锚定主窗口而非本弹窗：webview 视图活到退出经 _on_cleanup_done 有序拆解；
   # 中途销毁 QWebEngineView 的 GPU/IPC teardown 在 Windows 可挂 GUI 线程（假死根因）。
-  # findChild 复用会话实例：关=hide 后再开复弹，不重复建窗
+  # findChild 复用会话实例：关=hide 后再开复弹，不重复建窗。
+  # ApplicationModal 阻塞全应用顶层窗——WindowModal 只阻塞锚点层级（主窗口），
+  # 本弹窗是无父顶级不在其内仍可点；真父子挂靠需 reparent 兜底父 GC 连坐，弃用
   def open_capture_config_edit(self) -> None:
     anchor = self._main_window or self
     dialog = anchor.findChild(CaptureConfigEditDialog)
@@ -205,7 +207,7 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
         work_dir=self.work_dir,
         app_sever_running_data=self.app_sever_running_data,
       )
-      dialog.setWindowModality(Qt.WindowModal)
+      dialog.setWindowModality(Qt.ApplicationModal)
     dialog.show()
     dialog.raise_()
     dialog.activateWindow()

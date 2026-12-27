@@ -38,6 +38,7 @@
 
 - 修复 MCP 工具 `Optional[str]` JSON 内容参数（`update_mock_api` 的 response/params、`update_response_variant` 的 response、list 类 `*_like` 模糊词）被 SDK `pre_parse_json` 预解析成 dict/list 后遭 pydantic 校验拒绝的问题：参数注解改为 `Union[str, dict, list]`，函数体统一 `_jsonish_str` 还原为 JSON 字符串，字符串与对象两种输入均可用
 - 修复 PyInstaller `-w` 打包态下 `print()` 与 `StreamHandler` 因 `sys.stdout`/`sys.stderr` 为 `None` 崩溃的隐患
+- 修复「监控与投递配置」webview 弹窗打开期间抓包配置弹窗仍可操作的问题：弹窗模态 `WindowModal`→`ApplicationModal`，打开期间全应用顶层窗禁输入（父子锁死等效，webview 生命周期托管不变）
 
 ## [0.1.5] - 2026-10-31
 
