@@ -296,3 +296,7 @@ app.py _start_catch_server（capture_watch 开时）
 ### 16-2 B1 form 兜底正则扩展
 
 正文 §8 兜底按 `k=v&…` 形态掩码。实施扩展为兼容 `k=v` 与 `"k":v` 两种形态、键名容忍引号/点/连字符：非良构 JSON（如半截 JSON 文本）中的 `"token": "abc"` 碎片也能掩到，纯 JSON 仍走解析路径不受影响。
+
+### 16-3 `capture_rule` 标识符字段名：`id` → `code`
+
+正文 schema 以 `id` 命名规则主键。实施期（GUI 面板落地后）发现 `id` 与仓内 mock.db「服务端 `generate_uuid` 生成的无意义主键」惯例语义冲突——`id` 命名引导「数据库自己发」的错误预期，而该字段实为手填语义标识（`CODE_PATTERN`）。更名为 `code`（`rule_sink.rule_id`→`rule_code`、`CaptureEventPayload.rule_id`→`rule_code`），与 `capture_event_type.code`/`agent_sink.code` 同口径。直接改 `v1.sql`（v0.1.7 未发布窗口，dev 机 `data/capture.db` 删重建，无迁移包袱）。详见 [capture-rule-code-rename-plan](capture-rule-code-rename-plan.md)。

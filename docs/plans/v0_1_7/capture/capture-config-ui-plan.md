@@ -183,3 +183,7 @@ watch 关时按钮也可点（预备配置合法）；不进 EDIT 菜单；无�
 ### 2026-12-27 —— `.ui` 控件名与弹窗构造参数（§5 文件表）
 
 - 修正点：入口按钮控件名为 `captureConfigPushButton`（非 `captureConfigButton`）；`MitmproxyConfigEditDialog` ctor 增加 `app_sever_running_data` 透传参数（`resolve_webview_url` 的 `{port}` 模板解析需要），`app.py::open_mitmproxy_config_dialog` 同步补传。
+
+### 2026-12-27 —— `capture_rule.id` → `code` 更名（§3/§4 契约表全部 `id` 口径）
+
+- 修正点：规则标识符字段统一更名为 `code`（`rule_sink.rule_id`→`rule_code`、`CaptureEventPayload.rule_id`→`rule_code`、`CaptureRuleQuery.id_like`→`code_like`，桥参数 `id`→`code`）——与 `event_type.code`/`agent_sink.code` 同口径的手填语义标识，消除与 mock.db「服务端 generate_uuid」`id` 惯例的语义冲突。破坏性桥契约变更，Qt/web 同批发布；schema 直接改 `v1.sql`（未发布窗口，dev 库删重建）。详见 [capture-rule-code-rename-plan](capture-rule-code-rename-plan.md)。
