@@ -3,7 +3,7 @@
 mitmproxy 抓包相关的类型定义
 """
 from enum import Enum
-from typing import TYPE_CHECKING, Dict, List, Protocol, Set, Tuple, TypedDict, Union
+from typing import TYPE_CHECKING, Dict, List, Optional, Protocol, Set, Tuple, TypedDict, Union
 
 from app_types.db_types import ApiRecord
 
@@ -63,7 +63,7 @@ class RuleTrigger(TypedDict, total=False):
 class RuleEvent(TypedDict, total=False):
   """命中后产出事件的语义封装"""
   type: str  # 事件类型（订阅/分发键，词表 capture_event_type.code），约定点分隔如 'order.paid'
-  description: str  # 「发生了什么 + 建议动作」语义描述；决策留给外部 agent
+  description: str  # 规则级备注（仅本规则语境的描述）；单一来源，空即空，不回落词表释义
 
 
 class RuleDispatch(TypedDict, total=False):
@@ -84,6 +84,8 @@ class CaptureRule(TypedDict, total=False):
   trigger: RuleTrigger
   event: RuleEvent
   dispatch: RuleDispatch
+  created_at: str  # DAO 读侧附加（list/page 返回携带），写侧忽略
+  updated_at: str  # DAO 读侧附加（list/page 返回携带），写侧忽略
 
 
 class CaptureEventPayload(TypedDict, total=False):
@@ -107,6 +109,38 @@ class CaptureEventPayload(TypedDict, total=False):
   resp_excerpt: str  # 响应文本脱敏+截断（≤2048 字符）；非文本类响应留空
   suppressed_count: int  # cooldown 窗口内被压制的重复命中数
   hit_at: str  # 命中时刻 'YYYY-MM-DD HH:MM:SS.mmm'
+
+
+# ---------------------------------------------------
+# capture.db 配置管理面：分页查询过滤契约
+# 供 list_*_page/get_*_count 入参（UI 面板/MCP 读面）；
+# 装配快照链路仍走 list_* 全量版，不用本组。
+# ---------------------------------------------------
+class CaptureRuleQuery(TypedDict, total=False):
+  """capture_rule 分页查询条件：条件间 AND，缺省/None 不约束"""
+  id_like: Optional[str]  # 规则 id 模糊
+  name_like: Optional[str]  # 展示名模糊
+  event_type: Optional[str]  # 事件类型 code 精确
+  sink_code: Optional[str]  # 绑定该 sink 的规则（rule_sink EXISTS 子查询）
+  enabled: Optional[bool]  # True/False 精确，None 不筛选
+  url_like: Optional[str]  # trigger_url_pattern 文本模糊
+  method: Optional[str]  # trigger_method JSON 数组包含该方法（json_each）
+  create_start_time: Optional[str]  # 创建时间区间起点
+  create_end_time: Optional[str]  # 创建时间区间终点
+
+
+class AgentSinkQuery(TypedDict, total=False):
+  """agent_sink 分页查询条件：条件间 AND，缺省/None 不约束"""
+  code_like: Optional[str]  # sink code 模糊
+  type: Optional[str]  # 执行体类型精确，当前仅 'devin_cli'
+  enabled: Optional[bool]  # True/False 精确，None 不筛选
+
+
+class CaptureEventTypeQuery(TypedDict, total=False):
+  """capture_event_type 分页查询条件：条件间 AND，缺省/None 不约束"""
+  code_like: Optional[str]  # 词表 code 模糊
+  name_like: Optional[str]  # 展示名模糊
+  enabled: Optional[bool]  # True/False 精确，None 不筛选
 
 
 class MitmproxyRunConfig(TypedDict, total=False):

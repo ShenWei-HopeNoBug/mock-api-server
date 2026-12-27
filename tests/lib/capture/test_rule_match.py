@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from lib.capture.rule_match import mask_sensitive
+from lib.capture.rule_match import RuleMatchConsumer, mask_sensitive
 
 
 class TestMaskSensitive:
@@ -54,3 +54,18 @@ class TestMaskSensitive:
     out = mask_sensitive('{"user": "u", "cookie": "c1"}')
     assert '"user": "u"' in out
     assert '"cookie"' in out
+
+
+class TestBuildPayloadDescription:
+  """payload description 单一来源：规则级备注原样进载荷（空即空，不回落词表释义）"""
+
+  def _payload(self, event):
+    consumer = RuleMatchConsumer(rules=[])
+    return consumer._build_payload(
+      {'id': 'r', 'event': event}, 'GET', 'http://x/api', 200, '', '', '', 0)
+
+  def test_description_passthrough(self):
+    assert self._payload({'type': 't', 'description': '规则级备注'})['description'] == '规则级备注'
+
+  def test_empty_description_stays_empty(self):
+    assert self._payload({'type': 't'})['description'] == ''

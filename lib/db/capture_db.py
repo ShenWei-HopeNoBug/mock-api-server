@@ -14,7 +14,12 @@ from typing import Any, Dict, List, Optional
 
 from app_types.agent_dispatch_types import DevinCliSinkConfig
 from app_types.db_types import OperationResult
-from app_types.mitmproxy_types import CaptureRule
+from app_types.mitmproxy_types import (
+  AgentSinkQuery,
+  CaptureEventTypeQuery,
+  CaptureRule,
+  CaptureRuleQuery,
+)
 from config.enum.BIZ_CODE import (
   BIZ_CONSTRAINT_VIOLATION,
   BIZ_DATA_NOT_FOUND,
@@ -164,6 +169,51 @@ class CaptureDB(BaseSQLiteDB):
       'enabled': bool(row[3]), 'created_at': row[4], 'updated_at': row[5],
     }
 
+  # 词表查询条件 → WHERE 子句（page/count 共用）
+  @staticmethod
+  def _event_type_where(query: CaptureEventTypeQuery) -> tuple:
+    where_clauses, sql_params = [], []
+    if query.get('code_like'):
+      where_clauses.append('t.code LIKE ?')
+      sql_params.append(f"%{query['code_like']}%")
+    if query.get('name_like'):
+      where_clauses.append('t.name LIKE ?')
+      sql_params.append(f"%{query['name_like']}%")
+    enabled = query.get('enabled')
+    if enabled is True:
+      where_clauses.append('t.enabled = 1')
+    elif enabled is False:
+      where_clauses.append('t.enabled = 0')
+    return (' WHERE ' + ' AND '.join(where_clauses)) if where_clauses else '', sql_params
+
+  # 词表分页：行附 ref_count（被规则引用数，删除禁用的前置信号）；创建时间倒序+code 次级稳定序
+  @_ensure_open(default=[])
+  def list_event_types_page(
+      self,
+      query: Optional[CaptureEventTypeQuery] = None,
+      page_num: int = 1,
+      page_size: int = 20,
+  ) -> List[Dict[str, Any]]:
+    where_sql, sql_params = self._event_type_where(query or CaptureEventTypeQuery())
+    rows = self._conn.execute(
+      f'''SELECT t.code, t.name, t.description, t.enabled, t.created_at, t.updated_at,
+                 (SELECT COUNT(*) FROM capture_rule r WHERE r.event_type = t.code) AS ref_count
+          FROM capture_event_type t{where_sql}
+          ORDER BY t.created_at DESC, t.code ASC LIMIT ? OFFSET ?''',
+      tuple(sql_params) + (page_size, (page_num - 1) * page_size)).fetchall()
+    result = []
+    for r in rows:
+      record = self._event_type_row(r)
+      record['ref_count'] = r[6]
+      result.append(record)
+    return result
+
+  @_ensure_open(default=0)
+  def get_event_type_count(self, query: Optional[CaptureEventTypeQuery] = None) -> int:
+    where_sql, sql_params = self._event_type_where(query or CaptureEventTypeQuery())
+    return self._conn.execute(
+      f'SELECT COUNT(*) FROM capture_event_type t{where_sql}', tuple(sql_params)).fetchone()[0]
+
   @_ensure_open(default=[])
   def list_event_types(self, enabled_only: bool = False) -> List[Dict[str, Any]]:
     sql = 'SELECT code,name,description,enabled,created_at,updated_at FROM capture_event_type'
@@ -217,15 +267,25 @@ class CaptureDB(BaseSQLiteDB):
   # 规则（行 ↔ CaptureRule dict 组装）
   # -------------------
 
-  # 规则基础行（含词表 JOIN 取描述回落）；sinks 名单按 rule_sink 逐行查（集合语义按 code 排序）
-  def _rule_rows(self, where: str = '', params: tuple = ()) -> List[CaptureRule]:
-    rows = self._conn.execute(
-      f'''SELECT r.id, r.name, r.enabled, r.trigger_source, r.trigger_url_pattern,
+  # 规则基础行；sinks 名单按 rule_sink 逐行查（集合语义按 code 排序）。
+  # event.description 只存规则级备注，不回落词表释义——单一来源，备注就是备注。
+  def _rule_rows(
+      self,
+      where: str = '',
+      params: tuple = (),
+      order_by: str = 'r.id ASC',
+      limit: Optional[int] = None,
+      offset: int = 0,
+  ) -> List[CaptureRule]:
+    sql = f'''SELECT r.id, r.name, r.enabled, r.trigger_source, r.trigger_url_pattern,
                  r.trigger_method, r.trigger_response_status, r.event_type,
-                 COALESCE(NULLIF(r.event_description, ''), t.description) AS event_description,
-                 r.dispatch_cooldown_seconds
-          FROM capture_rule r LEFT JOIN capture_event_type t ON t.code = r.event_type
-          {where} ORDER BY r.id''', params).fetchall()
+                 r.event_description, r.dispatch_cooldown_seconds, r.created_at, r.updated_at
+          FROM capture_rule r
+          {where} ORDER BY {order_by}'''
+    if limit is not None:
+      sql += ' LIMIT ? OFFSET ?'
+      params = params + (limit, offset)
+    rows = self._conn.execute(sql, params).fetchall()
     result: List[CaptureRule] = []
     for r in rows:
       sinks = [s[0] for s in self._conn.execute(
@@ -242,8 +302,67 @@ class CaptureDB(BaseSQLiteDB):
         },
         'event': {'type': r[7], 'description': r[8]},
         'dispatch': {'cooldown_seconds': r[9], 'sinks': sinks},
+        'created_at': r[10],
+        'updated_at': r[11],
       })
     return result
+
+  # 规则查询条件 → WHERE 子句（page/count 共用）；sink_code 走 rule_sink EXISTS，method 走 json_each 值包含
+  @staticmethod
+  def _rule_where(query: CaptureRuleQuery) -> tuple:
+    where_clauses, sql_params = [], []
+    if query.get('id_like'):
+      where_clauses.append('r.id LIKE ?')
+      sql_params.append(f"%{query['id_like']}%")
+    if query.get('name_like'):
+      where_clauses.append('r.name LIKE ?')
+      sql_params.append(f"%{query['name_like']}%")
+    if query.get('event_type'):
+      where_clauses.append('r.event_type = ?')
+      sql_params.append(query['event_type'])
+    if query.get('sink_code'):
+      where_clauses.append(
+        'EXISTS (SELECT 1 FROM rule_sink rs WHERE rs.rule_id = r.id AND rs.sink_code = ?)')
+      sql_params.append(query['sink_code'])
+    enabled = query.get('enabled')
+    if enabled is True:
+      where_clauses.append('r.enabled = 1')
+    elif enabled is False:
+      where_clauses.append('r.enabled = 0')
+    if query.get('url_like'):
+      where_clauses.append('r.trigger_url_pattern LIKE ?')
+      sql_params.append(f"%{query['url_like']}%")
+    if query.get('method'):
+      where_clauses.append(
+        "EXISTS (SELECT 1 FROM json_each(r.trigger_method) j WHERE j.value = ?)")
+      sql_params.append(query['method'])
+    if query.get('create_start_time'):
+      where_clauses.append('datetime(r.created_at) >= datetime(?)')
+      sql_params.append(query['create_start_time'])
+    if query.get('create_end_time'):
+      where_clauses.append('datetime(r.created_at) <= datetime(?)')
+      sql_params.append(query['create_end_time'])
+    return (' WHERE ' + ' AND '.join(where_clauses)) if where_clauses else '', sql_params
+
+  # 规则分页（UI 管理面）：创建时间倒序 + id 次级稳定序
+  @_ensure_open(default=[])
+  def list_rules_page(
+      self,
+      query: Optional[CaptureRuleQuery] = None,
+      page_num: int = 1,
+      page_size: int = 20,
+  ) -> List[CaptureRule]:
+    where_sql, sql_params = self._rule_where(query or CaptureRuleQuery())
+    return self._rule_rows(
+      where_sql, tuple(sql_params),
+      order_by='r.created_at DESC, r.id ASC',
+      limit=page_size, offset=(page_num - 1) * page_size)
+
+  @_ensure_open(default=0)
+  def get_rule_count(self, query: Optional[CaptureRuleQuery] = None) -> int:
+    where_sql, sql_params = self._rule_where(query or CaptureRuleQuery())
+    return self._conn.execute(
+      f'SELECT COUNT(*) FROM capture_rule r{where_sql}', tuple(sql_params)).fetchone()[0]
 
   # JSON 数组列解码：坏行 warn + 空数组兜底（防手改库）
   @staticmethod
@@ -356,6 +475,57 @@ class CaptureDB(BaseSQLiteDB):
       if config is not None:
         result[r[0]] = config
     return result
+
+  # sink 查询条件 → WHERE 子句（page/count 共用）
+  @staticmethod
+  def _sink_where(query: AgentSinkQuery) -> tuple:
+    where_clauses, sql_params = [], []
+    if query.get('code_like'):
+      where_clauses.append('s.code LIKE ?')
+      sql_params.append(f"%{query['code_like']}%")
+    if query.get('type'):
+      where_clauses.append('s.type = ?')
+      sql_params.append(query['type'])
+    enabled = query.get('enabled')
+    if enabled is True:
+      where_clauses.append('s.enabled = 1')
+    elif enabled is False:
+      where_clauses.append('s.enabled = 0')
+    return (' WHERE ' + ' AND '.join(where_clauses)) if where_clauses else '', sql_params
+
+  # sink 分页（UI 管理面）：行形态 {code, **config, ref_count, created_at, updated_at}
+  # 与全量版 code→dict 返回形态不同——行内 ref_count=被规则绑定数（删除警告的前置信号）
+  @_ensure_open(default=[])
+  def list_sinks_page(
+      self,
+      query: Optional[AgentSinkQuery] = None,
+      page_num: int = 1,
+      page_size: int = 20,
+  ) -> List[Dict[str, Any]]:
+    where_sql, sql_params = self._sink_where(query or AgentSinkQuery())
+    rows = self._conn.execute(
+      f'''SELECT s.code, s.type, s.enabled, d.session_id, d.workdir, d.devin_path,
+                 d.retry_seconds, d.queue_cap, s.created_at, s.updated_at,
+                 (SELECT COUNT(*) FROM rule_sink rs WHERE rs.sink_code = s.code) AS ref_count
+          FROM agent_sink s LEFT JOIN agent_sink_devin_cli d ON d.code = s.code
+          {where_sql} ORDER BY s.created_at DESC, s.code ASC LIMIT ? OFFSET ?''',
+      tuple(sql_params) + (page_size, (page_num - 1) * page_size)).fetchall()
+    result = []
+    for r in rows:
+      config = self._sink_row(r)
+      if config is None:
+        continue
+      result.append({
+        'code': r[0], **config,
+        'created_at': r[8], 'updated_at': r[9], 'ref_count': r[10],
+      })
+    return result
+
+  @_ensure_open(default=0)
+  def get_sink_count(self, query: Optional[AgentSinkQuery] = None) -> int:
+    where_sql, sql_params = self._sink_where(query or AgentSinkQuery())
+    return self._conn.execute(
+      f'SELECT COUNT(*) FROM agent_sink s{where_sql}', tuple(sql_params)).fetchone()[0]
 
   @_ensure_open(default=None)
   def get_sink(self, code: str) -> Optional[DevinCliSinkConfig]:

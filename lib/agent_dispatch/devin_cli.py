@@ -40,6 +40,25 @@ def _devin_candidates() -> List[str]:
   return [os.path.join(root, suffix) for root in roots if root]
 
 
+# 解析 devin 可执行文件：显式配置 → PATH → 常见安装位；
+# 返回 (路径, 来源 'configured'|'path_env'|'candidate')，全灭 (None, None)；code 仅作日志标签。
+# 模块级导出供 sink 装配与 UI probe_devin 探测共用同链。
+def resolve_devin_path(configured: str, code: str = '') -> Tuple[Optional[str], Optional[str]]:
+  if configured:
+    if os.path.isfile(configured):
+      return configured, 'configured'
+    APP_LOGGER.warning(
+      'agent sink {} devin_path 指向文件不存在（{}），回落自动探测'.format(code, configured))
+  found = shutil.which('devin') or shutil.which('devin.exe')
+  if found:
+    return found, 'path_env'
+  for candidate in _devin_candidates():
+    if os.path.isfile(candidate):
+      return candidate, 'candidate'
+  APP_LOGGER.warning('agent sink {} 未探测到 devin 可执行文件，投递不可用'.format(code))
+  return None, None
+
+
 # 默认 spawn 执行体：stdout+stderr 合并读回，超时强杀
 def _default_runner(args: List[str], cwd: str) -> Tuple[int, str]:
   try:
@@ -88,26 +107,10 @@ class DevinCliSink:
     self.dropped_count: int = 0
     self._stopping = threading.Event()
     self._runner = runner or _default_runner
-    self._devin_path = self._resolve_devin_path(devin_path)
+    self._devin_path = resolve_devin_path(devin_path, self.code)[0]
     # devin 可执行文件探测失败 = sink 不可用：装配照建但 worker 不进场
     self.available: bool = self._devin_path is not None
     self._thread: Optional[threading.Thread] = None
-
-  # 解析 devin 可执行文件：显式配置 → PATH → 常见安装位；全灭返回 None
-  def _resolve_devin_path(self, configured: str) -> Optional[str]:
-    if configured:
-      if os.path.isfile(configured):
-        return configured
-      APP_LOGGER.warning(
-        'agent sink {} devin_path 指向文件不存在（{}），回落自动探测'.format(self.code, configured))
-    found = shutil.which('devin') or shutil.which('devin.exe')
-    if found:
-      return found
-    for candidate in _devin_candidates():
-      if os.path.isfile(candidate):
-        return candidate
-    APP_LOGGER.warning('agent sink {} 未探测到 devin 可执行文件，投递不可用'.format(self.code))
-    return None
 
   # 启动 worker 线程（幂等；不可用 sink 不进场）
   def start(self) -> None:

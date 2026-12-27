@@ -178,10 +178,18 @@ def test_rule_list_enabled_only(capture_db):
   assert {r['id'] for r in capture_db.list_rules(enabled_only=True)} == {'r.on'}
 
 
-def test_rule_empty_description_falls_back_to_type(capture_db):
+def test_rule_empty_description_stays_empty(capture_db):
+  # 单一来源：规则级备注空即空，不回落词表释义
   _ready(capture_db)
   capture_db.upsert_rule(_rule(event={'type': 'order.paid', 'description': ''}))
-  assert capture_db.get_rule('rule.demo')['event']['description'] == '支付完成事件'
+  assert capture_db.get_rule('rule.demo')['event']['description'] == ''
+
+
+def test_rule_rows_carry_timestamps(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule())
+  r = capture_db.get_rule('rule.demo')
+  assert r['created_at'] and r['updated_at']
 
 
 def test_rule_delete_cascades_bindings(capture_db):
@@ -341,6 +349,98 @@ def test_validate_sink_numeric_fields(cfg):
 def test_validate_sink_bad_code():
   assert validate_agent_sink('', _sink()) is not None
   assert validate_agent_sink('1x', _sink()) is not None
+
+
+# -------------------
+# 分页查询（UI 管理面读面）
+# -------------------
+
+def test_event_type_page_ref_count(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_event_type(_etype('order.done', name='订单完成'))
+  capture_db.upsert_rule(_rule())
+  rows = capture_db.list_event_types_page({})
+  by_code = {t['code']: t for t in rows}
+  assert by_code['order.paid']['ref_count'] == 1
+  assert by_code['order.done']['ref_count'] == 0
+  assert capture_db.get_event_type_count({}) == 2
+
+
+def test_event_type_page_filters(capture_db):
+  capture_db.upsert_event_type(_etype('a.alpha', name='阿尔法'))
+  capture_db.upsert_event_type(_etype('b.beta', name='贝塔', enabled=False))
+  assert [t['code'] for t in capture_db.list_event_types_page({'code_like': 'alpha'})] == ['a.alpha']
+  assert [t['code'] for t in capture_db.list_event_types_page({'name_like': '贝'})] == ['b.beta']
+  assert [t['code'] for t in capture_db.list_event_types_page({'enabled': False})] == ['b.beta']
+  assert capture_db.get_event_type_count({'enabled': True}) == 1
+
+
+def test_rule_page_order_and_count(capture_db):
+  _ready(capture_db)
+  for rid in ('rule.a', 'rule.b', 'rule.c'):
+    capture_db.upsert_rule(_rule(rid))
+  # 固定 created_at 保序确定性（同毫秒内插值撞秒时按 id 次级序）
+  capture_db._conn.execute("UPDATE capture_rule SET created_at='2024-01-01 10:00:00.000' WHERE id='rule.a'")
+  capture_db._conn.execute("UPDATE capture_rule SET created_at='2024-01-03 10:00:00.000' WHERE id='rule.b'")
+  capture_db._conn.execute("UPDATE capture_rule SET created_at='2024-01-02 10:00:00.000' WHERE id='rule.c'")
+  # 创建时间倒序：最新在前
+  assert [r['id'] for r in capture_db.list_rules_page({})] == ['rule.b', 'rule.c', 'rule.a']
+  assert [r['id'] for r in capture_db.list_rules_page({}, page_num=2, page_size=2)] == ['rule.a']
+  assert capture_db.get_rule_count({}) == 3
+
+
+def test_rule_page_filters(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_event_type(_etype('order.done'))
+  capture_db.upsert_rule(_rule('rule.pay', name='支付规则',
+    trigger={'url_pattern': 'api/pay', 'method': ['POST']}))
+  capture_db.upsert_rule(_rule('rule.done', name='完成规则',
+    trigger={'url_pattern': 'api/done', 'method': ['GET']},
+    event={'type': 'order.done'}, dispatch={'sinks': ['devin_inbox']}))
+  capture_db.upsert_rule(_rule('rule.off', enabled=False,
+    trigger={'url_pattern': 'api/off', 'method': ['PUT']}))
+  assert [r['id'] for r in capture_db.list_rules_page({'id_like': 'rule.pa'})] == ['rule.pay']
+  assert [r['id'] for r in capture_db.list_rules_page({'name_like': '完成'})] == ['rule.done']
+  assert {r['id'] for r in capture_db.list_rules_page({'event_type': 'order.paid'})} == {'rule.pay', 'rule.off'}
+  assert [r['id'] for r in capture_db.list_rules_page({'sink_code': 'devin_inbox'})] == ['rule.done']
+  assert [r['id'] for r in capture_db.list_rules_page({'enabled': False})] == ['rule.off']
+  assert [r['id'] for r in capture_db.list_rules_page({'url_like': 'api/pay'})] == ['rule.pay']
+  # method 走 json_each 值包含（防 instr 误判 POSTS 形态）
+  assert [r['id'] for r in capture_db.list_rules_page({'method': 'POST'})] == ['rule.pay']
+  assert capture_db.get_rule_count({'method': 'GET'}) == 1
+
+
+def test_rule_page_create_time_range(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule('rule.old'))
+  capture_db.upsert_rule(_rule('rule.new'))
+  capture_db._conn.execute("UPDATE capture_rule SET created_at='2020-01-01 00:00:00.000' WHERE id='rule.old'")
+  assert [r['id'] for r in capture_db.list_rules_page({'create_start_time': '2024-01-01'})] == ['rule.new']
+  assert [r['id'] for r in capture_db.list_rules_page({'create_end_time': '2024-01-01'})] == ['rule.old']
+
+
+def test_sink_page_ref_count_and_row_shape(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_sink('a_sink', _sink(enabled=False))
+  capture_db.upsert_rule(_rule(dispatch={'sinks': ['devin_inbox']}))
+  rows = capture_db.list_sinks_page({})
+  by_code = {s['code']: s for s in rows}
+  # 行形态 = code + config 摊平 + ref_count + 时间戳（区别于全量版 code→config dict）
+  assert by_code['devin_inbox']['ref_count'] == 1
+  assert by_code['a_sink']['ref_count'] == 0
+  assert by_code['devin_inbox']['session_id'] == 'sess-1'
+  assert by_code['a_sink']['enabled'] is False
+  assert by_code['a_sink']['created_at'] and by_code['a_sink']['updated_at']
+  assert capture_db.get_sink_count({}) == 2
+
+
+def test_sink_page_filters(capture_db):
+  capture_db.upsert_sink('devin_inbox', _sink())
+  capture_db.upsert_sink('other_box', _sink(enabled=False))
+  assert [s['code'] for s in capture_db.list_sinks_page({'code_like': 'devin'})] == ['devin_inbox']
+  assert [s['code'] for s in capture_db.list_sinks_page({'enabled': False})] == ['other_box']
+  assert capture_db.get_sink_count({'type': 'devin_cli'}) == 2
+  assert capture_db.get_sink_count({'type': 'webhook'}) == 0
 
 
 # -------------------
