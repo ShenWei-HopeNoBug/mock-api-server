@@ -409,15 +409,20 @@ class CaptureDB(BaseSQLiteDB):
     status_list = [status] if isinstance(status, int) and not isinstance(status, bool) else (status or [])
     method_list = trigger.get('method') or []
 
+    # enabled 缺省语义：传了采用；没传 → INSERT 默认 false（新建默认停用），
+    # UPDATE 保留旧值（编辑表单不携带 enabled，COALESCE bind 判缺省而非 excluded）
+    enabled = rule.get('enabled')
+    enabled_int = None if enabled is None else (1 if enabled else 0)
+
     try:
       with self._transaction() as conn:
         conn.execute(
           f'''INSERT INTO capture_rule
                 (code, name, enabled, trigger_source, trigger_url_pattern, trigger_method,
                  trigger_response_status, event_type, event_description, dispatch_cooldown_seconds)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              VALUES (?, ?, COALESCE(?, 0), ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(code) DO UPDATE SET
-                name=excluded.name, enabled=excluded.enabled,
+                name=excluded.name, enabled=COALESCE(?, capture_rule.enabled),
                 trigger_source=excluded.trigger_source,
                 trigger_url_pattern=excluded.trigger_url_pattern,
                 trigger_method=excluded.trigger_method,
@@ -426,11 +431,11 @@ class CaptureDB(BaseSQLiteDB):
                 event_description=excluded.event_description,
                 dispatch_cooldown_seconds=excluded.dispatch_cooldown_seconds,
                 updated_at={_UPSERT_TIMESTAMP_SQL}''',
-          (rule_code, rule.get('name', ''), 1 if rule.get('enabled', True) else 0,
+          (rule_code, rule.get('name', ''), enabled_int,
            trigger.get('source', 'capture'), trigger.get('url_pattern', ''),
            json.dumps(method_list), json.dumps(status_list),
            event_type, event.get('description', ''),
-           float(dispatch.get('cooldown_seconds', 0))))
+           float(dispatch.get('cooldown_seconds', 0)), enabled_int))
         conn.execute('DELETE FROM rule_sink WHERE rule_code=?', (rule_code,))
         for sink in sinks:
           conn.execute('INSERT INTO rule_sink (rule_code, sink_code) VALUES (?, ?)', (rule_code, sink))

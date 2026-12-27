@@ -300,3 +300,7 @@ app.py _start_catch_server（capture_watch 开时）
 ### 16-3 `capture_rule` 标识符字段名：`id` → `code`
 
 正文 schema 以 `id` 命名规则主键。实施期（GUI 面板落地后）发现 `id` 与仓内 mock.db「服务端 `generate_uuid` 生成的无意义主键」惯例语义冲突——`id` 命名引导「数据库自己发」的错误预期，而该字段实为手填语义标识（`CODE_PATTERN`）。更名为 `code`（`rule_sink.rule_id`→`rule_code`、`CaptureEventPayload.rule_id`→`rule_code`），与 `capture_event_type.code`/`agent_sink.code` 同口径。直接改 `v1.sql`（v0.1.7 未发布窗口，dev 机 `data/capture.db` 删重建，无迁移包袱）。详见 [capture-rule-code-rename-plan](capture-rule-code-rename-plan.md)。
+
+### 16-4 `upsert_rule` 的 `enabled` 缺省语义：传了采用 / INSERT 默认 false / UPDATE 保留
+
+正文 upsert 为整行覆盖（`enabled=excluded.enabled`，缺省按 True 落）。实施期表单不再携带 `enabled`（出表单走表格启停），语义修正为「缺省=不更新」：`VALUES COALESCE(?,0)`（INSERT 没传→默认停用，对齐 `CopyFromBaseDialog` 默认禁用惯例）+ `UPDATE SET enabled=COALESCE(?, capture_rule.enabled)`（判 bind 参数非 excluded——VALUES 侧 COALESCE 后 excluded 恒有值）。仅 `enabled` 享 PATCH 语义（表单不管、行操作管）；其余字段维持整行覆盖，清空靠显式空值而非缺省。绑定 `rule_sink` 逻辑不变。详见 web 仓 [rule-form-baseform-changes](../../../../mock-api-server-web-v3/docs/plans/v0_1_7/capture/rule-form-baseform-changes.md)。

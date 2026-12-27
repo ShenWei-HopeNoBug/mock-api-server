@@ -187,3 +187,7 @@ watch 关时按钮也可点（预备配置合法）；不进 EDIT 菜单；无�
 ### 2026-12-27 —— `capture_rule.id` → `code` 更名（§3/§4 契约表全部 `id` 口径）
 
 - 修正点：规则标识符字段统一更名为 `code`（`rule_sink.rule_id`→`rule_code`、`CaptureEventPayload.rule_id`→`rule_code`、`CaptureRuleQuery.id_like`→`code_like`，桥参数 `id`→`code`）——与 `event_type.code`/`agent_sink.code` 同口径的手填语义标识，消除与 mock.db「服务端 generate_uuid」`id` 惯例的语义冲突。破坏性桥契约变更，Qt/web 同批发布；schema 直接改 `v1.sql`（未发布窗口，dev 库删重建）。详见 [capture-rule-code-rename-plan](capture-rule-code-rename-plan.md)。
+
+### 2026-12-27 —— `upsert_rule` enabled 缺省语义下沉服务端（§3/§4 契约 upsert 语义行）
+
+- 修正点：`enabled` 出表单（表格操作列启停按钮），upsert 缺省语义改「缺省=不更新」：没传→INSERT 默认 `false`（新建默认停用）/ UPDATE 保留原值——编辑表单不带 enabled 不再误启用。SQL 实现 `COALESCE(?,0)` + `COALESCE(?, capture_rule.enabled)`，详见 [capture-config-db-plan §16-4](capture-config-db-plan.md) 与 web 仓 `rule-form-baseform-changes`。

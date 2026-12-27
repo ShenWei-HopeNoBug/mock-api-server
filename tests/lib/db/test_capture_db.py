@@ -178,6 +178,34 @@ def test_rule_list_enabled_only(capture_db):
   assert {r['code'] for r in capture_db.list_rules(enabled_only=True)} == {'r.on'}
 
 
+def test_rule_upsert_enabled_absent_defaults_disabled(capture_db):
+  # 缺省语义：INSERT 不带 enabled → 默认停用
+  _ready(capture_db)
+  rule = _rule('r.new')
+  del rule['enabled']
+  capture_db.upsert_rule(rule)
+  assert capture_db.get_rule('r.new')['enabled'] is False
+
+
+def test_rule_upsert_enabled_absent_preserves_on_update(capture_db):
+  # 缺省语义：UPDATE 不带 enabled → 保留原值（编辑表单不携带 enabled）
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule('r.keep', enabled=True))
+  rule = _rule('r.keep', name='改名')
+  del rule['enabled']
+  capture_db.upsert_rule(rule)
+  r = capture_db.get_rule('r.keep')
+  assert r['name'] == '改名' and r['enabled'] is True
+
+
+def test_rule_upsert_enabled_explicit(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule('r.off', enabled=False))
+  assert capture_db.get_rule('r.off')['enabled'] is False
+  capture_db.upsert_rule(_rule('r.off', enabled=True))
+  assert capture_db.get_rule('r.off')['enabled'] is True
+
+
 def test_rule_empty_description_stays_empty(capture_db):
   # 单一来源：规则级备注空即空，不回落词表释义
   _ready(capture_db)
