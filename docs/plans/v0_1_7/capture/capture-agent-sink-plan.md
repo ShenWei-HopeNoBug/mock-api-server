@@ -238,3 +238,4 @@ END_EVENT_DATA>>>
 
 - 2026-12-13（实施期用户拍板）：sink 配置源由外置 `agent_sinks.json` 工作文件改为代码硬编码——`lib/agent_dispatch/config.py` `BUILTIN_AGENT_SINKS` 常量集 + `AGENT_DISPATCH_ENABLED` 总闸常量（`BUILTIN_WATCH_RULES` 同款「改配置=改代码重启」），先把链路跑通；`WORK_FILE_DICT`/`ConfigFileManager` 改动随之取消，外置 JSON 仍为后续迭代落点（config.py 头注已标注）。
 - 同批轻量偏离：§4.4 `AgentSinksConfig`/`PendingItem` 类型未建（无配置文件即无顶层结构；队列存原始 payload 已够 digest 全量字段）；`dispatch(payload)` 签名不带 sink_names——rule_id→sinks 映射在装配期预提取；§8「test_request_catch.py 不动」实际改了一处端到端用例（演示规则端点在立项前已换真实地址，用例同步适配）。
+- 2026-12-27（方案讨论用户拍板）：§3/§4.1「`agent_sinks.json` 工作文件」外置方向作废（含前条记录的 JSON 回补项），sink/规则配置源改定每工作目录 `capture.db` SQLite 库——详见 [capture-config-db-plan](capture-config-db-plan.md)；`agent_dispatch` 总闸落 `mitmproxy_config.json`，本文档 JSON 形态不再实施。

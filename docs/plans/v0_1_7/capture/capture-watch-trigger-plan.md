@@ -255,4 +255,4 @@ while True:
 
 > 增量追加，不改正文。
 
-（待填）
+- 2026-12-27（方案讨论用户拍板）：「`capture_rules.json` 外置仅换规则源」预留方向作废——规则源改定 `capture.db`（sink/事件类型词表同库；规则快照经 `share_dict` 下传子进程而非子进程自读），详见 [capture-config-db-plan](capture-config-db-plan.md)。
