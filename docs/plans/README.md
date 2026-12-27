@@ -20,6 +20,7 @@
 | [capture-rule-lib-merge-plan](v0_1_7/capture/capture-rule-lib-merge-plan.md) | `lib/capture_rule_lib.py`（删）/ `lib/capture/rules.py`（增）/ `lib/capture/{__init__,rule_match}.py` / `module/request_catch.py` / `qt_win/app.py` / `app_types` / 测试归位 | 规则库迁入 `lib/capture/rules.py` 并入公共面，watch 域全部归拢；纯结构重构行为零变化 | 已实施 |
 | [capture-agent-sink-plan](v0_1_7/capture/capture-agent-sink-plan.md) | `lib/agent_dispatch/`（新增）/ `app_types` / `config/work_file.py` / `lib/capture/rules.py` / `qt_win/app.py` / `tests` | 首个投递 sink `devin_cli`：`devin -r -p` 注入 Desktop 本地会话（显式 sinks 名单 + per-sink 队列 + session_locked 驻留重试 + 解锁聚合）；webhook/outbox/持久化/GUI 后置 | 待实施 |
 | [capture-config-db-plan](v0_1_7/capture/capture-config-db-plan.md) | `schema/{mock,capture}/`（分目录）/ `lib/db/capture_db.py`（新增）/ `lib/{capture,agent_dispatch}/` / `module` / `qt_win` / `qt_ui` / `app_types` / `config/work_file.py` / `tests` | 规则/sink/事件类型词表外置为 `capture.db`（五表范式化 + 严格注册词表 + 硬 FK 引用完整性）+ 规则快照经 share_dict 下传子进程 + `agent_dispatch` 总闸默认关 + 投递脱敏；MCP 工具/编辑 UI/事件表/成本闸后置 | 已落地 |
+| [capture-config-ui-plan](v0_1_7/capture/capture-config-ui-plan.md) | `lib/db/capture_db.py`（Query+分页）/ `app_types` / `lib/{capture,agent_dispatch}/` / `qt_win/capture_config_edit_dialog.py`（新增）/ `qt_ui` / `tests` | capture.db 三实体 GUI CRUD：DAO 服务端分页/查询面 + `type_description` 读侧拆列 + `resolve_devin_path` 提取 + webview 弹窗 `captureConfig` 桥命名空间（web 侧方案见 web-v3 仓对应目录） | 待实施 |
 
 ## v0_1_6/
 
