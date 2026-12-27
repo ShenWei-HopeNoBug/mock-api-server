@@ -59,7 +59,7 @@ def _mask_sensitive_data(data: Any) -> Any:
 # 触发规则消费者：订阅 RESPONSE 事件，规则命中后向事件 queue 发事件包
 #
 # 与两 recorder 消费者正交：零 DB 接触，只产事件 dict。
-# cooldown 抑制在内存：按 (rule_id, dedupe_key) 记 last_emit_at，
+# cooldown 抑制在内存：按 (rule_code, dedupe_key) 记 last_emit_at，
 # 窗口内重复命中只计数不 emit（suppressed_count 并入下次 emit 载荷带出）；
 # flush() 以最近一次命中 payload 补发残余 suppressed，会话尾巴计数不丢。
 class RuleMatchConsumer:
@@ -75,9 +75,9 @@ class RuleMatchConsumer:
     self.event_queue: Optional[Queue] = event_queue
     # 抓包会话 id（载荷溯源字段）
     self.session_id: str = session_id
-    # (rule_id, dedupe_key) → 上次 emit 时间戳（monotonic）
+    # (rule_code, dedupe_key) → 上次 emit 时间戳（monotonic）
     self.last_emit_at: Dict[Tuple[str, str], float] = {}
-    # (rule_id, dedupe_key) → 窗口内被压制的最近一次命中 payload（累计 suppressed_count 记在载荷内）
+    # (rule_code, dedupe_key) → 窗口内被压制的最近一次命中 payload（累计 suppressed_count 记在载荷内）
     self.suppressed_payloads: Dict[Tuple[str, str], CaptureEventPayload] = {}
     # queue 满丢弃计数（节流告警用）
     self.dropped_count: int = 0
@@ -103,7 +103,7 @@ class RuleMatchConsumer:
     for rule in hit_rules:
       payload: CaptureEventPayload = self._build_payload(
         rule, method, url, status_code, params, resp_excerpt, resp_md5, resp_size)
-      key = (rule.get('id', ''), payload['dedupe_key'])
+      key = (rule.get('code', ''), payload['dedupe_key'])
       in_window = (
         self._cooldown_of(rule) > 0
         and key in self.last_emit_at
@@ -139,7 +139,7 @@ class RuleMatchConsumer:
       if self.dropped_count == 1 or self.dropped_count % 100 == 0:
         CATCH_LOGGER.warning('watch 事件队列已满，丢弃命中事件（累计 {}）'.format(self.dropped_count))
 
-  # 构造事件载荷（dedupe_key 含 rule_id 防跨规则折叠；params 排序对齐 build_response_cache_keys 思路）
+  # 构造事件载荷（dedupe_key 含 rule_code 防跨规则折叠；params 排序对齐 build_response_cache_keys 思路）
   def _build_payload(
       self,
       rule: CaptureRule,
@@ -151,13 +151,13 @@ class RuleMatchConsumer:
       resp_md5: str,
       resp_size: int,
   ) -> CaptureEventPayload:
-    rule_id = rule.get('id', '')
+    rule_code = rule.get('code', '')
     dedupe_key = create_md5('{}-{}-{}-{}'.format(
-      rule_id, method, url, JsonFormat.format_and_sort_json_string(params or '{}')))
+      rule_code, method, url, JsonFormat.format_and_sort_json_string(params or '{}')))
     event = rule.get('event') or {}
     return {
       'event_type': event.get('type', ''),
-      'rule_id': rule_id,
+      'rule_code': rule_code,
       'rule_name': rule.get('name', ''),
       'description': event.get('description', ''),
       'session_id': self.session_id,

@@ -12,7 +12,7 @@ from lib.utils_lib import JsonFormat
 def _rule(trigger: dict) -> CaptureRule:
   """构造单条测试规则：trigger 按需覆盖，其余字段齐备"""
   return {
-    'id': 'test.rule',
+    'code': 'test.rule',
     'name': '测试规则',
     'enabled': True,
     'trigger': {'source': 'capture', 'url_pattern': r'api\.example\.com', **trigger},

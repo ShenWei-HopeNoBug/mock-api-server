@@ -57,11 +57,11 @@ def validate_event_type(record: Dict[str, Any]) -> Optional[str]:
   return None
 
 
-# 规则校验：id/url_pattern/event.type 必填；trigger/dispatch 字段形态逐项约束
+# 规则校验：code/url_pattern/event.type 必填；trigger/dispatch 字段形态逐项约束
 def validate_capture_rule(rule: CaptureRule) -> Optional[str]:
-  rule_id = rule.get('id')
-  if not rule_id or not isinstance(rule_id, str) or not CODE_PATTERN.match(rule_id):
-    return f'规则 id 非法（{rule_id}），须字母开头由字母/数字/_/./-组成'
+  rule_code = rule.get('code')
+  if not rule_code or not isinstance(rule_code, str) or not CODE_PATTERN.match(rule_code):
+    return f'规则 code 非法（{rule_code}），须字母开头由字母/数字/_/./-组成'
   if 'name' in rule and not isinstance(rule.get('name'), str):
     return f'规则 name 非法（{rule.get("name")}），须为字符串'
   if 'enabled' in rule and not isinstance(rule.get('enabled'), bool):
@@ -273,11 +273,11 @@ class CaptureDB(BaseSQLiteDB):
       self,
       where: str = '',
       params: tuple = (),
-      order_by: str = 'r.id ASC',
+      order_by: str = 'r.code ASC',
       limit: Optional[int] = None,
       offset: int = 0,
   ) -> List[CaptureRule]:
-    sql = f'''SELECT r.id, r.name, r.enabled, r.trigger_source, r.trigger_url_pattern,
+    sql = f'''SELECT r.code, r.name, r.enabled, r.trigger_source, r.trigger_url_pattern,
                  r.trigger_method, r.trigger_response_status, r.event_type,
                  r.event_description, r.dispatch_cooldown_seconds, r.created_at, r.updated_at
           FROM capture_rule r
@@ -289,9 +289,9 @@ class CaptureDB(BaseSQLiteDB):
     result: List[CaptureRule] = []
     for r in rows:
       sinks = [s[0] for s in self._conn.execute(
-        'SELECT sink_code FROM rule_sink WHERE rule_id=? ORDER BY sink_code', (r[0],)).fetchall()]
+        'SELECT sink_code FROM rule_sink WHERE rule_code=? ORDER BY sink_code', (r[0],)).fetchall()]
       result.append({
-        'id': r[0],
+        'code': r[0],
         'name': r[1],
         'enabled': bool(r[2]),
         'trigger': {
@@ -311,9 +311,9 @@ class CaptureDB(BaseSQLiteDB):
   @staticmethod
   def _rule_where(query: CaptureRuleQuery) -> tuple:
     where_clauses, sql_params = [], []
-    if query.get('id_like'):
-      where_clauses.append('r.id LIKE ?')
-      sql_params.append(f"%{query['id_like']}%")
+    if query.get('code_like'):
+      where_clauses.append('r.code LIKE ?')
+      sql_params.append(f"%{query['code_like']}%")
     if query.get('name_like'):
       where_clauses.append('r.name LIKE ?')
       sql_params.append(f"%{query['name_like']}%")
@@ -322,7 +322,7 @@ class CaptureDB(BaseSQLiteDB):
       sql_params.append(query['event_type'])
     if query.get('sink_code'):
       where_clauses.append(
-        'EXISTS (SELECT 1 FROM rule_sink rs WHERE rs.rule_id = r.id AND rs.sink_code = ?)')
+        'EXISTS (SELECT 1 FROM rule_sink rs WHERE rs.rule_code = r.code AND rs.sink_code = ?)')
       sql_params.append(query['sink_code'])
     enabled = query.get('enabled')
     if enabled is True:
@@ -344,7 +344,7 @@ class CaptureDB(BaseSQLiteDB):
       sql_params.append(query['create_end_time'])
     return (' WHERE ' + ' AND '.join(where_clauses)) if where_clauses else '', sql_params
 
-  # 规则分页（UI 管理面）：创建时间倒序 + id 次级稳定序
+  # 规则分页（UI 管理面）：创建时间倒序 + code 次级稳定序
   @_ensure_open(default=[])
   def list_rules_page(
       self,
@@ -355,7 +355,7 @@ class CaptureDB(BaseSQLiteDB):
     where_sql, sql_params = self._rule_where(query or CaptureRuleQuery())
     return self._rule_rows(
       where_sql, tuple(sql_params),
-      order_by='r.created_at DESC, r.id ASC',
+      order_by='r.created_at DESC, r.code ASC',
       limit=page_size, offset=(page_num - 1) * page_size)
 
   @_ensure_open(default=0)
@@ -366,12 +366,12 @@ class CaptureDB(BaseSQLiteDB):
 
   # JSON 数组列解码：坏行 warn + 空数组兜底（防手改库）
   @staticmethod
-  def _json_list(raw: str, rule_id: str, column: str) -> list:
+  def _json_list(raw: str, rule_code: str, column: str) -> list:
     try:
       parsed = json.loads(raw or '[]')
       return parsed if isinstance(parsed, list) else []
     except (json.JSONDecodeError, TypeError):
-      DB_LOGGER.warning(f'规则 {rule_id} 列 {column} JSON 损坏（{raw}），按空数组处理')
+      DB_LOGGER.warning(f'规则 {rule_code} 列 {column} JSON 损坏（{raw}），按空数组处理')
       return []
 
   @_ensure_open(default=[])
@@ -379,8 +379,8 @@ class CaptureDB(BaseSQLiteDB):
     return self._rule_rows('WHERE r.enabled=1' if enabled_only else '')
 
   @_ensure_open(default=None)
-  def get_rule(self, rule_id: str) -> Optional[CaptureRule]:
-    rows = self._rule_rows('WHERE r.id=?', (rule_id,))
+  def get_rule(self, rule_code: str) -> Optional[CaptureRule]:
+    rows = self._rule_rows('WHERE r.code=?', (rule_code,))
     return rows[0] if rows else None
 
   @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '写入失败'))
@@ -389,7 +389,7 @@ class CaptureDB(BaseSQLiteDB):
     err = validate_capture_rule(rule)
     if err:
       return _fail(BIZ_PARAM_INVALID, err)
-    rule_id = rule['id']
+    rule_code = rule['code']
     trigger = rule.get('trigger') or {}
     event = rule.get('event') or {}
     dispatch = rule.get('dispatch') or {}
@@ -413,10 +413,10 @@ class CaptureDB(BaseSQLiteDB):
       with self._transaction() as conn:
         conn.execute(
           f'''INSERT INTO capture_rule
-                (id, name, enabled, trigger_source, trigger_url_pattern, trigger_method,
+                (code, name, enabled, trigger_source, trigger_url_pattern, trigger_method,
                  trigger_response_status, event_type, event_description, dispatch_cooldown_seconds)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-              ON CONFLICT(id) DO UPDATE SET
+              ON CONFLICT(code) DO UPDATE SET
                 name=excluded.name, enabled=excluded.enabled,
                 trigger_source=excluded.trigger_source,
                 trigger_url_pattern=excluded.trigger_url_pattern,
@@ -426,14 +426,14 @@ class CaptureDB(BaseSQLiteDB):
                 event_description=excluded.event_description,
                 dispatch_cooldown_seconds=excluded.dispatch_cooldown_seconds,
                 updated_at={_UPSERT_TIMESTAMP_SQL}''',
-          (rule_id, rule.get('name', ''), 1 if rule.get('enabled', True) else 0,
+          (rule_code, rule.get('name', ''), 1 if rule.get('enabled', True) else 0,
            trigger.get('source', 'capture'), trigger.get('url_pattern', ''),
            json.dumps(method_list), json.dumps(status_list),
            event_type, event.get('description', ''),
            float(dispatch.get('cooldown_seconds', 0))))
-        conn.execute('DELETE FROM rule_sink WHERE rule_id=?', (rule_id,))
-        for code in sinks:
-          conn.execute('INSERT INTO rule_sink (rule_id, sink_code) VALUES (?, ?)', (rule_id, code))
+        conn.execute('DELETE FROM rule_sink WHERE rule_code=?', (rule_code,))
+        for sink in sinks:
+          conn.execute('INSERT INTO rule_sink (rule_code, sink_code) VALUES (?, ?)', (rule_code, sink))
       return _ok()
     except sqlite3.IntegrityError as e:
       return _fail(BIZ_CONSTRAINT_VIOLATION, f'引用完整性校验失败: {e}')
@@ -441,11 +441,11 @@ class CaptureDB(BaseSQLiteDB):
       return _fail(BIZ_DB_ERROR, f'数据库操作失败: {e}')
 
   @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '删除失败'))
-  def delete_rule(self, rule_id: str) -> OperationResult:
+  def delete_rule(self, rule_code: str) -> OperationResult:
     """删除规则；rule_sink 关联行经 ON DELETE CASCADE 随删"""
-    cur = self._conn.execute('DELETE FROM capture_rule WHERE id=?', (rule_id,))
+    cur = self._conn.execute('DELETE FROM capture_rule WHERE code=?', (rule_code,))
     if cur.rowcount == 0:
-      return _fail(BIZ_DATA_NOT_FOUND, f'规则不存在: {rule_id}')
+      return _fail(BIZ_DATA_NOT_FOUND, f'规则不存在: {rule_code}')
     return _ok()
 
   # -------------------

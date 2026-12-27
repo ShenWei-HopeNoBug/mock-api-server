@@ -50,19 +50,19 @@ def create_agent_dispatcher(
   return dispatcher
 
 
-# 提取 rule_id → sink code 名单：仅含启用规则的 sinks 非空名单（非法项过滤）
+# 提取 rule_code → sink code 名单：仅含启用规则的 sinks 非空名单（非法项过滤）
 def _build_rule_sink_map(rules: List[CaptureRule]) -> Dict[str, List[str]]:
   mapping: Dict[str, List[str]] = {}
   for rule in rules:
     if not rule.get('enabled', True):
       continue
-    rule_id = rule.get('id', '')
+    rule_code = rule.get('code', '')
     raw = (rule.get('dispatch') or {}).get('sinks')
-    if not rule_id or not isinstance(raw, list):
+    if not rule_code or not isinstance(raw, list):
       continue
     codes = [c for c in raw if isinstance(c, str) and c]
     if codes:
-      mapping[rule_id] = codes
+      mapping[rule_code] = codes
   return mapping
 
 

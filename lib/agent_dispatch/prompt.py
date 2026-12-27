@@ -16,7 +16,7 @@ def render_prompt(payload: CaptureEventPayload) -> str:
   return '\n'.join([
     '[mock-api-server watch 事件]',
     '事件：{}（规则 {} / {}）'.format(
-      payload.get('event_type', ''), payload.get('rule_id', ''), payload.get('rule_name', '')),
+      payload.get('event_type', ''), payload.get('rule_code', ''), payload.get('rule_name', '')),
     '说明：{}'.format(payload.get('description', '')),
     '命中：{} {} -> {} @ {}'.format(
       payload.get('method', ''), payload.get('url', ''),
@@ -43,7 +43,7 @@ def render_digest(payloads: List[CaptureEventPayload]) -> str:
       payload.get('method', ''),
       payload.get('url', ''),
       payload.get('status_code', ''),
-      payload.get('rule_id', ''),
+      payload.get('rule_code', ''),
       payload.get('suppressed_count', 0),
     ))
   lines += [

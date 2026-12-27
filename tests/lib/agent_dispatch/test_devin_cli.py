@@ -8,7 +8,7 @@ from lib.agent_dispatch.devin_cli import MAX_ERROR_RETRIES, DevinCliSink
 def _payload(**kw) -> CaptureEventPayload:
   base: CaptureEventPayload = {
     'event_type': 'test.hit',
-    'rule_id': 'test.rule',
+    'rule_code': 'test.rule',
     'rule_name': '测试规则',
     'description': '测试事件',
     'session_id': 'sess-1',

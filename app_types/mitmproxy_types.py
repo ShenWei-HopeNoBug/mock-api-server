@@ -78,7 +78,7 @@ class CaptureRule(TypedDict, total=False):
 
   存储于 capture.db capture_rule 表，装配期 CaptureDB.list_rules 读出快照。
   """
-  id: str  # 规则稳定身份（dedupe_key/cooldown 成分；改名不动）
+  code: str  # 规则稳定身份（dedupe_key/cooldown 成分；改名不动）
   name: str  # 展示名
   enabled: bool  # 默认 true；装配侧过滤不进评估循环
   trigger: RuleTrigger
@@ -95,14 +95,14 @@ class CaptureEventPayload(TypedDict, total=False):
   将来 webhook sink 直接序列化同一份 dict。
   """
   event_type: str  # 事件类型（agent 订阅键）
-  rule_id: str  # 规则身份（管理面句柄）
+  rule_code: str  # 规则身份（管理面句柄）
   rule_name: str
   description: str
   session_id: str
   method: str
   url: str
   status_code: int
-  dedupe_key: str  # md5(rule_id + method + url + sorted_params)，含 rule_id 防跨规则折叠
+  dedupe_key: str  # md5(rule_code + method + url + sorted_params)，含 rule_code 防跨规则折叠
   params_trunc: str  # 请求参数脱敏+截断（≤2048 字符）
   resp_md5: str
   resp_size: int
@@ -118,7 +118,7 @@ class CaptureEventPayload(TypedDict, total=False):
 # ---------------------------------------------------
 class CaptureRuleQuery(TypedDict, total=False):
   """capture_rule 分页查询条件：条件间 AND，缺省/None 不约束"""
-  id_like: Optional[str]  # 规则 id 模糊
+  code_like: Optional[str]  # 规则 code 模糊
   name_like: Optional[str]  # 展示名模糊
   event_type: Optional[str]  # 事件类型 code 精确
   sink_code: Optional[str]  # 绑定该 sink 的规则（rule_sink EXISTS 子查询）

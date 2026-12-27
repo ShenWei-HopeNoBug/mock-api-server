@@ -6,7 +6,7 @@ from lib.agent_dispatch import render_digest, render_prompt
 def _payload(**kw) -> CaptureEventPayload:
   base: CaptureEventPayload = {
     'event_type': 'test.hit',
-    'rule_id': 'test.rule',
+    'rule_code': 'test.rule',
     'rule_name': '测试规则',
     'description': '测试事件',
     'session_id': 'sess-1',

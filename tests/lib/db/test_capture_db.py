@@ -31,9 +31,9 @@ def _sink(**kw) -> DevinCliSinkConfig:
   return base
 
 
-def _rule(rule_id='rule.demo', **kw) -> CaptureRule:
+def _rule(rule_code='rule.demo', **kw) -> CaptureRule:
   base: CaptureRule = {
-    'id': rule_id, 'name': '演示规则', 'enabled': True,
+    'code': rule_code, 'name': '演示规则', 'enabled': True,
     'trigger': {'source': 'capture', 'method': ['POST'], 'url_pattern': r'api/order/pay', 'response_status': 200},
     'event': {'type': 'order.paid', 'description': '命中即通知'},
     'dispatch': {'cooldown_seconds': 10, 'sinks': []},
@@ -174,8 +174,8 @@ def test_rule_list_enabled_only(capture_db):
   _ready(capture_db)
   capture_db.upsert_rule(_rule('r.on'))
   capture_db.upsert_rule(_rule('r.off', enabled=False))
-  assert {r['id'] for r in capture_db.list_rules()} == {'r.on', 'r.off'}
-  assert {r['id'] for r in capture_db.list_rules(enabled_only=True)} == {'r.on'}
+  assert {r['code'] for r in capture_db.list_rules()} == {'r.on', 'r.off'}
+  assert {r['code'] for r in capture_db.list_rules(enabled_only=True)} == {'r.on'}
 
 
 def test_rule_empty_description_stays_empty(capture_db):
@@ -197,7 +197,7 @@ def test_rule_delete_cascades_bindings(capture_db):
   capture_db.upsert_rule(_rule(dispatch={'sinks': ['devin_inbox']}))
   assert capture_db.delete_rule('rule.demo')['status_code'] == BIZ_SUCCESS
   assert capture_db._conn.execute(
-    "SELECT COUNT(*) FROM rule_sink WHERE rule_id='rule.demo'").fetchone()[0] == 0
+    "SELECT COUNT(*) FROM rule_sink WHERE rule_code='rule.demo'").fetchone()[0] == 0
 
 
 def test_rule_delete_not_found(capture_db):
@@ -220,7 +220,7 @@ def test_rule_status_nxx_rejected(capture_db):
 
 def test_rule_optional_fields_default(capture_db):
   _ready(capture_db)
-  minimal: CaptureRule = {'id': 'rule.min', 'trigger': {'url_pattern': 'x'}, 'event': {'type': 'order.paid'}}
+  minimal: CaptureRule = {'code': 'rule.min', 'trigger': {'url_pattern': 'x'}, 'event': {'type': 'order.paid'}}
   assert capture_db.upsert_rule(minimal)['status_code'] == BIZ_SUCCESS
   r = capture_db.get_rule('rule.min')
   assert r['trigger']['method'] == [] and r['trigger']['response_status'] == []
@@ -231,7 +231,7 @@ def test_rule_bad_json_column_warn_skip(capture_db, caplog):
   _ready(capture_db)
   capture_db.upsert_rule(_rule())
   capture_db._conn.execute(
-    "UPDATE capture_rule SET trigger_method='{bad' WHERE id='rule.demo'")
+    "UPDATE capture_rule SET trigger_method='{bad' WHERE code='rule.demo'")
   assert capture_db.get_rule('rule.demo')['trigger']['method'] == []
 
 
@@ -240,7 +240,7 @@ def test_rule_bad_json_column_warn_skip(capture_db, caplog):
 # -------------------
 
 @pytest.mark.parametrize('kw', [
-  {'id': ''}, {'id': '中文'}, {'enabled': 'yes'}, {'name': 1},
+  {'code': ''}, {'code': '中文'}, {'enabled': 'yes'}, {'name': 1},
 ])
 def test_validate_rule_top_fields(kw):
   assert validate_capture_rule(_rule(**kw)) is not None
@@ -379,13 +379,13 @@ def test_rule_page_order_and_count(capture_db):
   _ready(capture_db)
   for rid in ('rule.a', 'rule.b', 'rule.c'):
     capture_db.upsert_rule(_rule(rid))
-  # 固定 created_at 保序确定性（同毫秒内插值撞秒时按 id 次级序）
-  capture_db._conn.execute("UPDATE capture_rule SET created_at='2024-01-01 10:00:00.000' WHERE id='rule.a'")
-  capture_db._conn.execute("UPDATE capture_rule SET created_at='2024-01-03 10:00:00.000' WHERE id='rule.b'")
-  capture_db._conn.execute("UPDATE capture_rule SET created_at='2024-01-02 10:00:00.000' WHERE id='rule.c'")
+  # 固定 created_at 保序确定性（同毫秒内插值撞秒时按 code 次级序）
+  capture_db._conn.execute("UPDATE capture_rule SET created_at='2024-01-01 10:00:00.000' WHERE code='rule.a'")
+  capture_db._conn.execute("UPDATE capture_rule SET created_at='2024-01-03 10:00:00.000' WHERE code='rule.b'")
+  capture_db._conn.execute("UPDATE capture_rule SET created_at='2024-01-02 10:00:00.000' WHERE code='rule.c'")
   # 创建时间倒序：最新在前
-  assert [r['id'] for r in capture_db.list_rules_page({})] == ['rule.b', 'rule.c', 'rule.a']
-  assert [r['id'] for r in capture_db.list_rules_page({}, page_num=2, page_size=2)] == ['rule.a']
+  assert [r['code'] for r in capture_db.list_rules_page({})] == ['rule.b', 'rule.c', 'rule.a']
+  assert [r['code'] for r in capture_db.list_rules_page({}, page_num=2, page_size=2)] == ['rule.a']
   assert capture_db.get_rule_count({}) == 3
 
 
@@ -399,14 +399,14 @@ def test_rule_page_filters(capture_db):
     event={'type': 'order.done'}, dispatch={'sinks': ['devin_inbox']}))
   capture_db.upsert_rule(_rule('rule.off', enabled=False,
     trigger={'url_pattern': 'api/off', 'method': ['PUT']}))
-  assert [r['id'] for r in capture_db.list_rules_page({'id_like': 'rule.pa'})] == ['rule.pay']
-  assert [r['id'] for r in capture_db.list_rules_page({'name_like': '完成'})] == ['rule.done']
-  assert {r['id'] for r in capture_db.list_rules_page({'event_type': 'order.paid'})} == {'rule.pay', 'rule.off'}
-  assert [r['id'] for r in capture_db.list_rules_page({'sink_code': 'devin_inbox'})] == ['rule.done']
-  assert [r['id'] for r in capture_db.list_rules_page({'enabled': False})] == ['rule.off']
-  assert [r['id'] for r in capture_db.list_rules_page({'url_like': 'api/pay'})] == ['rule.pay']
+  assert [r['code'] for r in capture_db.list_rules_page({'code_like': 'rule.pa'})] == ['rule.pay']
+  assert [r['code'] for r in capture_db.list_rules_page({'name_like': '完成'})] == ['rule.done']
+  assert {r['code'] for r in capture_db.list_rules_page({'event_type': 'order.paid'})} == {'rule.pay', 'rule.off'}
+  assert [r['code'] for r in capture_db.list_rules_page({'sink_code': 'devin_inbox'})] == ['rule.done']
+  assert [r['code'] for r in capture_db.list_rules_page({'enabled': False})] == ['rule.off']
+  assert [r['code'] for r in capture_db.list_rules_page({'url_like': 'api/pay'})] == ['rule.pay']
   # method 走 json_each 值包含（防 instr 误判 POSTS 形态）
-  assert [r['id'] for r in capture_db.list_rules_page({'method': 'POST'})] == ['rule.pay']
+  assert [r['code'] for r in capture_db.list_rules_page({'method': 'POST'})] == ['rule.pay']
   assert capture_db.get_rule_count({'method': 'GET'}) == 1
 
 
@@ -414,9 +414,9 @@ def test_rule_page_create_time_range(capture_db):
   _ready(capture_db)
   capture_db.upsert_rule(_rule('rule.old'))
   capture_db.upsert_rule(_rule('rule.new'))
-  capture_db._conn.execute("UPDATE capture_rule SET created_at='2020-01-01 00:00:00.000' WHERE id='rule.old'")
-  assert [r['id'] for r in capture_db.list_rules_page({'create_start_time': '2024-01-01'})] == ['rule.new']
-  assert [r['id'] for r in capture_db.list_rules_page({'create_end_time': '2024-01-01'})] == ['rule.old']
+  capture_db._conn.execute("UPDATE capture_rule SET created_at='2020-01-01 00:00:00.000' WHERE code='rule.old'")
+  assert [r['code'] for r in capture_db.list_rules_page({'create_start_time': '2024-01-01'})] == ['rule.new']
+  assert [r['code'] for r in capture_db.list_rules_page({'create_end_time': '2024-01-01'})] == ['rule.old']
 
 
 def test_sink_page_ref_count_and_row_shape(capture_db):

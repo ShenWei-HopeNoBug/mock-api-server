@@ -3,10 +3,10 @@ from app_types.mitmproxy_types import CaptureEventPayload
 from lib.agent_dispatch import AgentDispatcher, DevinCliSink
 
 
-def _payload(rule_id='test.rule', **kw) -> CaptureEventPayload:
+def _payload(rule_code='test.rule', **kw) -> CaptureEventPayload:
   base: CaptureEventPayload = {
     'event_type': 'test.hit',
-    'rule_id': rule_id,
+    'rule_code': rule_code,
     'rule_name': '测试规则',
     'description': '测试事件',
     'session_id': 'sess-1',
@@ -41,7 +41,7 @@ class TestAgentDispatcher:
   def test_rule_without_sinks_silently_skips(self):
     sink = _sink()
     dispatcher = AgentDispatcher(sinks={'inbox': sink}, rule_sink_map={'test.rule': ['inbox']})
-    dispatcher.dispatch(_payload(rule_id='other.rule'))
+    dispatcher.dispatch(_payload(rule_code='other.rule'))
     assert sink.queue.qsize() == 0
 
   def test_unknown_sink_warn_once(self):

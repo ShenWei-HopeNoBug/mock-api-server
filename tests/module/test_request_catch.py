@@ -278,7 +278,7 @@ class TestCaptureSwitches:
     q = queue.Queue()
     _write_config(tmp_work_dir, {'capture_record': False, 'capture_watch': True})
     rule: CaptureRule = {
-      'id': 'test.demo.api',
+      'code': 'test.demo.api',
       'name': '演示规则',
       'enabled': True,
       'trigger': {
@@ -295,7 +295,7 @@ class TestCaptureSwitches:
       rec.response(make_flow('https://api.example.com/user/v1/login', method='POST'))
       item = q.get_nowait()
       assert item['event_type'] == 'demo.hit'
-      assert item['rule_id'] == 'test.demo.api'
+      assert item['rule_code'] == 'test.demo.api'
       assert item['session_id'] == rec.session_id
     finally:
       _close_rec(rec)

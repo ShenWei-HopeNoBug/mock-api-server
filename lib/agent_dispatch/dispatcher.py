@@ -13,7 +13,7 @@ class AgentDispatcher:
   def __init__(self, sinks: Dict[str, DevinCliSink], rule_sink_map: Dict[str, List[str]]) -> None:
     # sink code → 执行体集
     self._sinks = sinks
-    # rule_id → sink code 名单（装配期提取，仅含有 sinks 的启用规则）
+    # rule_code → sink code 名单（装配期提取，仅含有 sinks 的启用规则）
     self._rule_sink_map = rule_sink_map
     # 未装配/不可用 sink 的告警节流集（每 code 只 warn 一次）
     self._unusable_warned: Set[str] = set()
@@ -23,9 +23,9 @@ class AgentDispatcher:
     for sink in self._sinks.values():
       sink.start()
 
-  # 事件分发（reader 线程内调用）：按 payload.rule_id 查名单逐 sink 入队；失败不回流主链路
+  # 事件分发（reader 线程内调用）：按 payload.rule_code 查名单逐 sink 入队；失败不回流主链路
   def dispatch(self, payload: CaptureEventPayload) -> None:
-    codes = self._rule_sink_map.get(payload.get('rule_id', ''), [])
+    codes = self._rule_sink_map.get(payload.get('rule_code', ''), [])
     for code in codes:
       sink = self._sinks.get(code)
       if sink is None or not sink.available:
@@ -34,7 +34,7 @@ class AgentDispatcher:
           reason = '未装配' if sink is None else '不可用'
           APP_LOGGER.warning(
             'agent sink {}（{}），规则 {} 事件跳过投递'.format(
-              reason, code, payload.get('rule_id', '')))
+              reason, code, payload.get('rule_code', '')))
         continue
       sink.put(payload)
 

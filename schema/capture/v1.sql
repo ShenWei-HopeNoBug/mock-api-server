@@ -9,7 +9,7 @@
 --
 -- 级联语义：
 --   删规则/删 sink → rule_sink 关联行随删（规则保留侧 sinks 空=合法不投递态）；
---   删事件类型 → RESTRICT（被引用即拒删）；改 id/code → 引用级联（ON UPDATE CASCADE）。
+--   删事件类型 → RESTRICT（被引用即拒删）；改 code → 引用级联（ON UPDATE CASCADE）。
 --   注：FK 生效依赖连接级 PRAGMA foreign_keys=ON（CaptureDB 初始化设置）。
 -- =====================================================
 
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS capture_event_type (
 );
 
 CREATE TABLE IF NOT EXISTS capture_rule (
-  id                        TEXT PRIMARY KEY,     -- 规则稳定身份（dedupe/cooldown 成分；改名不动）
+  code                      TEXT PRIMARY KEY,     -- 规则稳定身份（dedupe/cooldown 成分；改名不动）
   name                      TEXT NOT NULL DEFAULT '',  -- 展示名
   enabled                   INTEGER NOT NULL DEFAULT 1,
   -- trigger_*：触发谓词参数组
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS capture_rule (
   -- event_*：事件语义封装
   event_type                TEXT NOT NULL REFERENCES capture_event_type(code) ON UPDATE CASCADE,
                                                     -- 删除 RESTRICT：被引用类型删不掉
-  event_description         TEXT NOT NULL DEFAULT '',   -- 规则级提示；空→回落词表 description
+  event_description         TEXT NOT NULL DEFAULT '',   -- 规则级备注（单一来源，空即空）
   -- dispatch_*：投递策略标量
   dispatch_cooldown_seconds REAL NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f','now','localtime')),
@@ -44,9 +44,9 @@ CREATE TABLE IF NOT EXISTS capture_rule (
 
 -- rule ↔ sink 绑定：实体引用唯一保留的关联表（复合 PK 即集合语义，无 ord）
 CREATE TABLE IF NOT EXISTS rule_sink (
-  rule_id   TEXT NOT NULL REFERENCES capture_rule(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  rule_code TEXT NOT NULL REFERENCES capture_rule(code) ON DELETE CASCADE ON UPDATE CASCADE,
   sink_code TEXT NOT NULL REFERENCES agent_sink(code) ON DELETE CASCADE ON UPDATE CASCADE,
-  PRIMARY KEY(rule_id, sink_code)
+  PRIMARY KEY(rule_code, sink_code)
 );
 
 CREATE TABLE IF NOT EXISTS agent_sink (

@@ -399,10 +399,10 @@ class TestFlowDispatcher:
     assert order == ['flush:good']
 
 
-def _watch_rule(rule_id: str = 'test.rule', **trigger_over) -> CaptureRule:
+def _watch_rule(rule_code: str = 'test.rule', **trigger_over) -> CaptureRule:
   """构造单条测试触发规则：trigger 按需覆盖"""
   return {
-    'id': rule_id,
+    'code': rule_code,
     'name': '测试规则',
     'enabled': True,
     'trigger': {
@@ -424,7 +424,7 @@ class TestRuleMatchConsumer:
     c.handle(CapturePhase.RESPONSE, make_flow('https://api.example.com/u'))
     item = q.get_nowait()
     assert item['event_type'] == 'test.hit'
-    assert item['rule_id'] == 'test.rule'
+    assert item['rule_code'] == 'test.rule'
     assert item['rule_name'] == '测试规则'
     assert item['session_id'] == 's1'
     assert item['method'] == 'GET'
@@ -462,13 +462,13 @@ class TestRuleMatchConsumer:
     assert q.empty()
 
   def test_multi_rules_multi_events(self, make_flow):
-    # 一 flow 多规则命中产多事件；dedupe_key 含 rule_id 不跨规则折叠
+    # 一 flow 多规则命中产多事件；dedupe_key 含 rule_code 不跨规则折叠
     q = queue.Queue()
     c = RuleMatchConsumer(
       rules=[_watch_rule('rule.a'), _watch_rule('rule.b')], event_queue=q)
     c.handle(CapturePhase.RESPONSE, make_flow('https://api.example.com/u'))
     items = [q.get_nowait(), q.get_nowait()]
-    assert {i['rule_id'] for i in items} == {'rule.a', 'rule.b'}
+    assert {i['rule_code'] for i in items} == {'rule.a', 'rule.b'}
     assert items[0]['dedupe_key'] != items[1]['dedupe_key']
 
   def test_cooldown_suppress_then_flush_counts(self, make_flow):

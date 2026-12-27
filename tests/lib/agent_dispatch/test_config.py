@@ -9,12 +9,12 @@ from lib.agent_dispatch.config import (
 )
 
 
-def _rule(sinks=None, rule_id='test.rule', enabled=True) -> CaptureRule:
+def _rule(sinks=None, rule_code='test.rule', enabled=True) -> CaptureRule:
   dispatch = {'cooldown_seconds': 0}
   if sinks is not None:
     dispatch['sinks'] = sinks
   return {
-    'id': rule_id,
+    'code': rule_code,
     'name': '测试规则',
     'enabled': enabled,
     'trigger': {'source': 'capture', 'url_pattern': r'api\.example\.com'},
@@ -43,9 +43,9 @@ class TestBuildRuleSinkMap:
   def test_skips_disabled_and_empty(self):
     rules = [
       _rule(sinks=['inbox'], enabled=False),
-      _rule(sinks=[], rule_id='r2'),
-      _rule(rule_id='r3'),
-      _rule(sinks='not-a-list', rule_id='r4'),
+      _rule(sinks=[], rule_code='r2'),
+      _rule(rule_code='r3'),
+      _rule(sinks='not-a-list', rule_code='r4'),
     ]
     assert _build_rule_sink_map(rules) == {}
 

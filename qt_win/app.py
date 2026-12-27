@@ -944,7 +944,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       item.get('method', ''),
       item.get('url', ''),
       item.get('status_code', ''),
-      item.get('rule_id', ''),
+      item.get('rule_code', ''),
     ))
     self._recent_events.append(item)
     self.watch_hit_signal.emit(item)

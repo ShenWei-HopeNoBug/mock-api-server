@@ -62,7 +62,7 @@ class TestBuildPayloadDescription:
   def _payload(self, event):
     consumer = RuleMatchConsumer(rules=[])
     return consumer._build_payload(
-      {'id': 'r', 'event': event}, 'GET', 'http://x/api', 200, '', '', '', 0)
+      {'code': 'r', 'event': event}, 'GET', 'http://x/api', 200, '', '', '', 0)
 
   def test_description_passthrough(self):
     assert self._payload({'type': 't', 'description': '规则级备注'})['description'] == '规则级备注'

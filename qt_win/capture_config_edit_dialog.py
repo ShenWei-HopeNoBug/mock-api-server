@@ -194,7 +194,7 @@ class CaptureConfigEditDialog(QDialog):
     page_size = params.get('page_size', 20)
     enabled = params.get('enabled')
     query: CaptureRuleQuery = {
-      'id_like': params.get('id') or None,
+      'code_like': params.get('code') or None,
       'name_like': params.get('name') or None,
       'event_type': params.get('event_type') or None,
       'sink_code': params.get('sink_code') or None,
@@ -217,7 +217,7 @@ class CaptureConfigEditDialog(QDialog):
     return self._capture_db().upsert_rule(params)
 
   def _handle_rule_delete(self, params: Dict[str, Any]) -> OperationResult:
-    return self._capture_db().delete_rule(params.get('id', ''))
+    return self._capture_db().delete_rule(params.get('code', ''))
 
   # 试匹配：输入一次请求的 method/url/status_code，后端真 match_capture_rule 语义
   # （不做 JS 版——Python re 与 JS RegExp 方言差异会给假答案）
@@ -230,7 +230,7 @@ class CaptureConfigEditDialog(QDialog):
     if not isinstance(status_code, int) or isinstance(status_code, bool) or not 100 <= status_code <= 599:
       return _fail(BIZ_PARAM_INVALID, 'status_code 须为 100-599 int')
     matched = [
-      r.get('id', '')
+      r.get('code', '')
       for r in self._capture_db().list_rules()
       if match_capture_rule(r, method, url, status_code)
     ]
