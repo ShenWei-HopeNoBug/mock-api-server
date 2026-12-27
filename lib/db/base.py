@@ -20,8 +20,8 @@ class BaseSQLiteDB:
 
   # 子类覆盖：当前 schema 版本
   _schema_version: int = 1
-  # 子类覆盖：schema 包名
-  _schema_package: str = 'schema'
+  # 子类必覆盖：schema 包名（schema 包按库分目录，如 'schema.mock' / 'schema.capture'）
+  _schema_package: str
 
   def __init__(self, db_path: str):
     # 数据库文件路径

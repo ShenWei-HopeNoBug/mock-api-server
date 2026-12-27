@@ -20,6 +20,7 @@ class MockDB(BaseSQLiteDB, ApiDataMixin, StaticDataMixin, ApiResponseVariantMixi
   """
 
   _schema_version = CURRENT_SCHEMA_VERSION
+  _schema_package = 'schema.mock'
 
   def _fetch_variants(self, api_id: str) -> list:
     """覆写 ApiDataMixin._fetch_variants hook，委托给 ApiResponseVariantMixin.get_variants_by_api_id

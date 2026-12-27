@@ -121,7 +121,7 @@ def test_v6_migration_from_v5(tmp_work_dir, tmp_path):
 
   db_path = tmp_path / 'data' / 'mock.db'
   conn = sqlite3.connect(str(db_path))
-  conn.executescript(read_text('schema', 'v5.sql'))
+  conn.executescript(read_text('schema.mock', 'v5.sql'))
   conn.execute('INSERT INTO api_data (id, url) VALUES (?, ?)', ('a1', '/old'))
   conn.execute('PRAGMA user_version = 5')
   conn.commit()  # 默认非 autocommit，必须提交落盘才算「v5 存量库」
@@ -168,7 +168,7 @@ def test_v7_migration_from_v6(tmp_work_dir, tmp_path):
 
   db_path = tmp_path / 'data' / 'mock.db'
   conn = sqlite3.connect(str(db_path))
-  conn.executescript(read_text('schema', 'v6.sql'))
+  conn.executescript(read_text('schema.mock', 'v6.sql'))
   conn.execute('INSERT INTO api_data (id, url) VALUES (?, ?)', ('a1', '/old'))
   conn.execute("INSERT INTO static_data (id, url) VALUES (?, ?)", ('s1', 'https://a.com/x.js'))
   conn.execute('PRAGMA user_version = 6')
