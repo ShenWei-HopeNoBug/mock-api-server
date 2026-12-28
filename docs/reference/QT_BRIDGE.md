@@ -384,7 +384,7 @@ requestManager.destroy()        # 清理 pendingMap，pending 以 DESTROYED 拒�
 
 - `BridgeDispatcher` 持有 `Queue(maxsize=512)` + 单个常驻 daemon worker 线程：`dispatch()` 只做非阻塞入队，worker 按 FIFO 顺序分发，回包在 worker 线程直接 emit `qt2js_signal`，不阻塞 GUI
 - 队列满或被 `shutdown()` 后收到的消息丢弃并按计数限流告警（第 1 条及每 100 条 warn 一次）
-- 弹窗关闭时调 `self._bridge.shutdown()`：置 `_closed` 拒收新消息，队尾放 poison pill（队满时挤掉最老一条腾位），已入队消息排空后 worker 退出；关闭后 handler 副作用照常完成，回包经 `_closed` 守卫跳过。挂点按实例复用策略区分：`MitmproxyDataEditDialog`/`DownloadProxyConfigDialog` 挂 `closeEvent`（每次 open 新建实例，单次使用）；`CaptureConfigEditDialog` 挂 `deleteLater()` 覆写（findChild 复用实例，close=hide 不杀桥，仅在退出拆解时关停）
+- 弹窗关闭时调 `self._bridge.shutdown()`：置 `_closed` 拒收新消息，队尾放 poison pill（队满时挤掉最老一条腾位），已入队消息排空后 worker 退出；关闭后 handler 副作用照常完成，回包经 `_closed` 守卫跳过。三个弹窗挂点统一为 `deleteLater()` 覆写——均为 findChild 复用实例（close=hide 不杀桥），仅退出拆解路径（`_on_cleanup_done` 的 close+deleteLater）才关停
 - 设计约束：线程资源有界、生命周期可控、顺序确定；未来慢速非 DB handler 可增配有界 slow lane（线程池/第二条 worker+队列），写操作永不进并行通道，永不回到裸线程
 - dispatcher 顶层有异常兜底，仅记日志
 - 工作线程中的 UI 操作须通过 Signal 回主线程（如 `close_signal` → `dialog.close()`）

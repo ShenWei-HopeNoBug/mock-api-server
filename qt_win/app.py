@@ -293,23 +293,33 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       server_config_dialog = ServerConfigDialog(work_dir=self.work_dir)
       server_config_dialog.exec()
 
+    # webview 弹窗统一 findChild 复用会话实例：关=hide 后再开复弹，不重复建窗
+    # （对齐 open_capture_config_edit；重复建窗会累积隐藏 QWebEngineView 常驻内存）
     def open_mitmproxy_data_edit_dialog():
-      mitmproxy_data_dialog = MitmproxyDataEditDialog(
-        parent=self,
-        work_dir=self.work_dir,
-        app_sever_running_data=self.app_sever_running_data,
-      )
-      mitmproxy_data_dialog.setWindowModality(Qt.WindowModal)
+      mitmproxy_data_dialog = self.findChild(MitmproxyDataEditDialog)
+      if mitmproxy_data_dialog is None:
+        mitmproxy_data_dialog = MitmproxyDataEditDialog(
+          parent=self,
+          work_dir=self.work_dir,
+          app_sever_running_data=self.app_sever_running_data,
+        )
+        mitmproxy_data_dialog.setWindowModality(Qt.WindowModal)
       mitmproxy_data_dialog.show()
+      mitmproxy_data_dialog.raise_()
+      mitmproxy_data_dialog.activateWindow()
 
     def open_download_proxy_config_dialog():
-      mitmproxy_data_dialog = DownloadProxyConfigDialog(
-        parent=self,
-        work_dir=self.work_dir,
-        app_sever_running_data=self.app_sever_running_data,
-      )
-      mitmproxy_data_dialog.setWindowModality(Qt.WindowModal)
-      mitmproxy_data_dialog.show()
+      download_proxy_dialog = self.findChild(DownloadProxyConfigDialog)
+      if download_proxy_dialog is None:
+        download_proxy_dialog = DownloadProxyConfigDialog(
+          parent=self,
+          work_dir=self.work_dir,
+          app_sever_running_data=self.app_sever_running_data,
+        )
+        download_proxy_dialog.setWindowModality(Qt.WindowModal)
+      download_proxy_dialog.show()
+      download_proxy_dialog.raise_()
+      download_proxy_dialog.activateWindow()
 
     edit_menu = menu_bar.addMenu(EDIT.MENU_NAME)
     self.edit_menu = edit_menu

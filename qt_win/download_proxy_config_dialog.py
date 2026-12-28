@@ -139,8 +139,10 @@ class DownloadProxyConfigDialog(QDialog):
 
     webview.loadFinished.connect(_on_load_finished)
 
-    # F12 打开内嵌 DevTools
+    # F12 打开内嵌 DevTools——两参 setParent 保留其 Window flag（仍是独立窗，
+    # 仅让父子链接管生命周期）：单参 setParent 会清 Window flag 降级为内嵌子控件
     self._devtools_view = setup_devtools(webview, self)
+    self._devtools_view.setParent(self, self._devtools_view.windowFlags())
 
     # 页面入口与 hash 路由；base url 经 resolve_webview_url 统一解析
     # （app_env.WEBVIEW_BASE_URL_TEMPLATE 模板 → APP_SERVER → 离线文件兜底）
@@ -165,13 +167,19 @@ class DownloadProxyConfigDialog(QDialog):
     QTimer.singleShot(0, lambda: self.webview.page().setVisible(True))
 
   def closeEvent(self, event: QEvent) -> None:
-    if self._bridge is not None:
-      self._bridge.shutdown()
     if self.loading_widget is not None:
       self.loading_widget.stop()
     if self._devtools_view is not None:
       self._devtools_view.close()
     event.accept()
+
+  # bridge 关停锚定真销毁而非关窗：本弹窗 close=hide + findChild 复弹，
+  # closeEvent 即 shutdown 会让复用实例 dispatch 全丢包（前端 10s 超时）；
+  # 唯一拆解路径是退出时 _on_cleanup_done 的 close()+deleteLater()
+  def deleteLater(self) -> None:
+    if self._bridge is not None:
+      self._bridge.shutdown()
+    super().deleteLater()
 
   def _handle_close_requested(self, _event: QtBridgeEvent) -> None:
     self.close_signal.emit()
