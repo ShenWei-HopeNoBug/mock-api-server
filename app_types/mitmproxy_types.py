@@ -57,7 +57,7 @@ class RuleTrigger(TypedDict, total=False):
   source: str  # 触发源类型，当前仅 'capture'（预留 timer/file/test_run）
   method: List[str]  # HTTP 方法列表；空 = 任意
   url_pattern: str  # url 正则，复用 is_url_match 语义；必填谓词，空 = 不匹配
-  response_status: Union[int, List[int]]  # 响应状态：int/数组精确（'Nxx' 形态已下线）；缺省 = 任意响应
+  response_status: List[int]  # 响应状态：int 数组枚举（'Nxx'/标量 int 形态已下线）；缺省/空 = 任意响应
 
 
 class RuleEvent(TypedDict, total=False):

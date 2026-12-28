@@ -34,7 +34,7 @@ def _sink(**kw) -> DevinCliSinkConfig:
 def _rule(rule_code='rule.demo', **kw) -> CaptureRule:
   base: CaptureRule = {
     'code': rule_code, 'name': '演示规则', 'enabled': True,
-    'trigger': {'source': 'capture', 'method': ['POST'], 'url_pattern': r'api/order/pay', 'response_status': 200},
+    'trigger': {'source': 'capture', 'method': ['POST'], 'url_pattern': r'api/order/pay', 'response_status': [200]},
     'event': {'type': 'order.paid', 'description': '命中即通知'},
     'dispatch': {'cooldown_seconds': 10, 'sinks': []},
   }
@@ -257,12 +257,29 @@ def test_rule_delete_not_found(capture_db):
   assert capture_db.delete_rule('ghost')['status_code'] == BIZ_DATA_NOT_FOUND
 
 
-def test_rule_status_normalizes_to_list(capture_db):
+def test_rule_status_scalar_rejected(capture_db):
+  # 标量 int 形态已下线：拒写（契约收窄 List[int]，空=任意）
   _ready(capture_db)
-  capture_db.upsert_rule(_rule(trigger={'url_pattern': 'x', 'response_status': 200}))
+  r = capture_db.upsert_rule(_rule(trigger={'url_pattern': 'x', 'response_status': 200}))
+  assert r['status_code'] == BIZ_PARAM_INVALID
+
+
+def test_rule_status_list_round_trip(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_rule(_rule(trigger={'url_pattern': 'x', 'response_status': [200]}))
   assert capture_db.get_rule('rule.demo')['trigger']['response_status'] == [200]
   capture_db.upsert_rule(_rule(trigger={'url_pattern': 'x', 'response_status': [200, 404]}))
   assert capture_db.get_rule('rule.demo')['trigger']['response_status'] == [200, 404]
+
+
+def test_rule_status_empty_list_is_any_and_rewrite_idempotent(capture_db):
+  # 空数组 = 任意：合法写入；且整行回写幂等（列表页启停同款全量回传路径）
+  _ready(capture_db)
+  r = capture_db.upsert_rule(_rule(trigger={'url_pattern': 'x', 'response_status': []}))
+  assert r['status_code'] == BIZ_SUCCESS
+  row = capture_db.get_rule('rule.demo')
+  assert row['trigger']['response_status'] == []
+  assert capture_db.upsert_rule(row)['status_code'] == BIZ_SUCCESS
 
 
 def test_rule_status_nxx_rejected(capture_db):
@@ -307,6 +324,8 @@ def test_validate_rule_top_fields(kw):
   {'url_pattern': 'x', 'method': ['']},
   {'url_pattern': 'x', 'response_status': True},
   {'url_pattern': 'x', 'response_status': 99},
+  {'url_pattern': 'x', 'response_status': 200},
+  {'url_pattern': 'x', 'response_status': '200'},
 ])
 def test_validate_rule_trigger(trigger):
   assert validate_capture_rule(_rule(trigger=trigger)) is not None

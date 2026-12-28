@@ -36,6 +36,7 @@
 
 ### Fixed
 
+- 修复触发规则「启用/禁用」整行回写被 `trigger.response_status` 校验拒绝（`[]` 须为 int 或非空 int 数组）的问题，并修复存量「任意状态」规则永不命中的隐患：`response_status` 谓词收窄为 int 数组（缺省/空 = 任意），存储 `'[]'` ⇄ 桥传输 `[]` ⇄ 写入 `[]` 统一单形态，标量 int 形态下线拒写（web 侧表单恒发数组，同批发布）；注意存量空条件规则启用后将开始真实命中/投递
 - 修复 MCP 工具 `Optional[str]` JSON 内容参数（`update_mock_api` 的 response/params、`update_response_variant` 的 response、list 类 `*_like` 模糊词）被 SDK `pre_parse_json` 预解析成 dict/list 后遭 pydantic 校验拒绝的问题：参数注解改为 `Union[str, dict, list]`，函数体统一 `_jsonish_str` 还原为 JSON 字符串，字符串与对象两种输入均可用
 - 修复 PyInstaller `-w` 打包态下 `print()` 与 `StreamHandler` 因 `sys.stdout`/`sys.stderr` 为 `None` 崩溃的隐患
 - 修复「监控与投递配置」webview 弹窗打开期间抓包配置弹窗仍可操作的问题：弹窗模态 `WindowModal`→`ApplicationModal`，打开期间全应用顶层窗禁输入（父子锁死等效，webview 生命周期托管不变）

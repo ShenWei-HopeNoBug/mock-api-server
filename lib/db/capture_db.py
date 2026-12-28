@@ -102,14 +102,13 @@ def validate_capture_rule(rule: CaptureRule) -> Optional[str]:
   return None
 
 
-# response_status 谓词：int | List[int]（'Nxx' 通配形态已下线，拒写）
+# response_status 谓词：List[int]，空 = 任意（'Nxx' 通配与标量 int 形态均下线，拒写）
 def _validate_response_status(value: Any) -> Optional[str]:
   if value is None:
     return None
-  items = [value] if isinstance(value, int) and not isinstance(value, bool) else value
-  if not isinstance(items, list) or not items:
-    return f'trigger.response_status 非法（{value}），须为 int 或非空 int 数组'
-  for s in items:
+  if not isinstance(value, list):
+    return f'trigger.response_status 非法（{value}），须为 int 数组（空=任意）'
+  for s in value:
     if isinstance(s, bool) or not isinstance(s, int) or not 100 <= s <= 599:
       return f'trigger.response_status 元素非法（{s}），须为 100-599 的 int'
   return None
@@ -409,9 +408,8 @@ class CaptureDB(BaseSQLiteDB):
       if missing:
         return _fail(BIZ_DATA_NOT_FOUND, f'绑定的 sink 不存在: {missing}')
 
-    # 谓词归一：int → [i]，list → 原样；method 同理只收 list
-    status = trigger.get('response_status')
-    status_list = [status] if isinstance(status, int) and not isinstance(status, bool) else (status or [])
+    # 谓词落列：list 原样（缺省/空 = 任意 → '[]'）；method 同理只收 list
+    status_list = trigger.get('response_status') or []
     method_list = trigger.get('method') or []
 
     # enabled 缺省语义：传了采用；没传 → INSERT 默认 false（新建默认停用），

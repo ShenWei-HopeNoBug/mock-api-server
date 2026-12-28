@@ -409,7 +409,7 @@ def _watch_rule(rule_code: str = 'test.rule', **trigger_over) -> CaptureRule:
       'source': 'capture',
       'method': [],
       'url_pattern': r'api\.example\.com',
-      'response_status': 200,
+      'response_status': [200],
       **trigger_over,
     },
     'event': {'type': 'test.hit', 'description': '测试事件'},

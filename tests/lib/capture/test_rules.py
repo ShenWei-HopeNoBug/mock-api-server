@@ -37,8 +37,8 @@ class TestMatchCaptureRule:
     assert match_capture_rule(rule, 'POST', 'https://api.example.com/u', 200)
     assert not match_capture_rule(rule, 'GET', 'https://api.example.com/u', 200)
 
-  def test_status_int_exact(self):
-    rule = _rule({'response_status': 200})
+  def test_status_single_element_list(self):
+    rule = _rule({'response_status': [200]})
     assert match_capture_rule(rule, 'GET', 'https://api.example.com/u', 200)
     assert not match_capture_rule(rule, 'GET', 'https://api.example.com/u', 201)
 
@@ -54,9 +54,16 @@ class TestMatchCaptureRule:
     rule = _rule({'response_status': '404'})
     assert not match_capture_rule(rule, 'GET', 'https://api.example.com/u', 404)
 
+  def test_status_scalar_form_dropped(self):
+    # 标量 int 形态已下线：非 list 条件永不命中
+    rule = _rule({'response_status': 200})
+    assert not match_capture_rule(rule, 'GET', 'https://api.example.com/u', 200)
+
   def test_status_default_allows_any(self):
-    # 缺省 response_status = 任意响应
+    # 缺省/空 response_status = 任意响应
     rule = _rule({})
+    assert match_capture_rule(rule, 'GET', 'https://api.example.com/u', 500)
+    rule = _rule({'response_status': []})
     assert match_capture_rule(rule, 'GET', 'https://api.example.com/u', 500)
 
   def test_url_pattern_required(self):
@@ -65,7 +72,7 @@ class TestMatchCaptureRule:
     assert not match_capture_rule(rule, 'GET', 'https://api.example.com/u', 200)
 
   def test_all_conditions_and(self):
-    rule = _rule({'method': ['POST'], 'response_status': 200})
+    rule = _rule({'method': ['POST'], 'response_status': [200]})
     assert match_capture_rule(rule, 'POST', 'https://api.example.com/u', 200)
     assert not match_capture_rule(rule, 'GET', 'https://api.example.com/u', 200)
     assert not match_capture_rule(rule, 'POST', 'https://api.example.com/u', 500)

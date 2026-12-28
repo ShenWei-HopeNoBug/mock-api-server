@@ -5,7 +5,7 @@
 # 规则源为 capture.db（lib.db.CaptureDB 装配期读库快照，经 share_dict 下传子进程）；
 # 本文件不再持有规则集，只保留谓词与开关读取。
 import os
-from typing import List, Union
+from typing import List
 
 from app_types.mitmproxy_types import CaptureRule
 from config.work_file import MITMPROXY_CONFIG_PATH
@@ -20,23 +20,17 @@ def match_capture_rule(rule: CaptureRule, method: str, url: str, status_code: in
   methods = trigger.get('method') or []
   if methods and method not in methods:
     return False
-  # 响应状态（缺省/None = 任意；int/int[] 精确）
+  # 响应状态（缺省/空 = 任意；int[] 命中其一）
   status_cond = trigger.get('response_status')
-  if status_cond is not None and not _match_status(status_cond, status_code):
+  if status_cond and not _match_status(status_cond, status_code):
     return False
   # url 正则（必填谓词；空 pattern = 不匹配）
   return is_url_match(url, trigger.get('url_pattern') or '')
 
 
-# 响应状态条件匹配：int 精确 / int[] 命中其一（'Nxx' 字符串形态已随库存 JSON int 数组下线）
-def _match_status(cond: Union[int, List[int]], status_code: int) -> bool:
-  if isinstance(cond, bool):
-    return False
-  if isinstance(cond, int):
-    return status_code == cond
-  if isinstance(cond, list):
-    return status_code in cond
-  return False
+# 响应状态条件匹配：int[] 命中其一（非 list 形态永不命中——'Nxx'/标量 int/str 均已下线）
+def _match_status(cond: List[int], status_code: int) -> bool:
+  return isinstance(cond, list) and status_code in cond
 
 
 # 读取抓包配置中 capture_watch 触发订阅开关（缺失/非法回落 False，is_managed_browser_enabled 同款先例）

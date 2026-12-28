@@ -285,7 +285,7 @@ class TestCaptureSwitches:
         'source': 'capture',
         'method': ['POST'],
         'url_pattern': r'api\.example\.com/user/v1/login',
-        'response_status': 200,
+        'response_status': [200],
       },
       'event': {'type': 'demo.hit', 'description': '测试事件'},
       'dispatch': {'cooldown_seconds': 0},
