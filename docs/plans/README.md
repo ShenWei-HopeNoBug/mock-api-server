@@ -26,6 +26,14 @@
 | [capture-config-dialog-modality-changes](v0_1_7/capture/capture-config-dialog-modality-changes.md) | `qt_win/mitmproxy_config_dialog.py` | webview 弹窗 `WindowModal`→`ApplicationModal`：打开期间抓包配置弹窗不可操作（父子锁死等效），弃真父子挂靠（父 exec() 返回即 GC 连坐析构 webview 假死链） | 已实施 |
 | [capture-rule-status-list-changes](v0_1_7/capture/capture-rule-status-list-changes.md) | `lib/db/capture_db.py` / `lib/capture/rules.py` / `app_types` / `tests` / web 仓 `captureRule` | `trigger.response_status` 收窄 `List[int]`（空=任意）：修启停回写 `[]` 拒写 + 存量「任意」规则永不命中双 bug（web 同批） | 已实施 |
 
+### ui/
+
+Qt 控件置灰态可视化与弹窗禁态可达性（共享 QSS 片段 disabled 补齐）。
+
+| 文档 | 范围 | 说明 | 状态 |
+|---|---|---|---|
+| [ui-disabled-state-plan](v0_1_7/ui/ui-disabled-state-plan.md) | `qt_ui/common_style.py`（7 片段）/ `config/theme.py` / `qt_ui/{mitmproxy_config_win,main_win}` 样式 / `qt_win/mitmproxy_config_dialog.py` | 「投递到 agent」置灰不可辨修复：`CHECK_BOX` 补 disabled 三态（含 `checked:disabled` 调淡橙 `ACCENT_DIM`）+ 禁态原因常驻 hint + SPIN_BOX/COMBO_BOX/TEXT_EDIT/LINE_EDIT/LIST_WIDGET/QLabel 同批补齐；`.ui` 零改动 | 待实施 |
+
 ## v0_1_6/
 
 新版本迭代目录，按功能域分设子目录。
