@@ -147,11 +147,18 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.captureRecordCheckBox.setChecked(capture_record is not False)
     capture_watch = self.mitmproxy_config_manager.get(key='capture_watch')
     self.captureWatchCheckBox.setChecked(capture_watch is True)
+    self.captureWatchCheckBox.setToolTip(
+      '命中 capture.db 已启用规则的请求产生监控事件；开启后「投递到 agent」可选')
 
     # agent 投递总闸回填（缺失/非法回落不勾选；投递是付费副作用，安全向默认）
     agent_dispatch = self.mitmproxy_config_manager.get(key='agent_dispatch')
     self.agentDispatchCheckBox.setChecked(agent_dispatch is True)
     self.agentDispatchCheckBox.setEnabled(capture_watch is True)
+    # 禁态原因 hint：投递受监控订阅门控（禁用控件不出 tooltip，原因常驻明示；显隐联动见 add_events）
+    self._dispatch_hint = QLabel('※ 投递到 agent 需先开启监控规则触发', self)
+    self._dispatch_hint.setObjectName('dispatchHintLabel')
+    self._dispatch_hint.setGeometry(20, 574, 225, 30)
+    self._dispatch_hint.setVisible(capture_watch is not True)
 
     # http_path 编辑模组
     http_path_edit_weight = ListEditModule(
@@ -191,6 +198,8 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.captureRecordCheckBox.toggled.connect(self._refresh_record_widgets)
     # 监控关闭时投递总闸置灰（无事件源投递无意义；保留勾选值）
     self.captureWatchCheckBox.toggled.connect(self.agentDispatchCheckBox.setEnabled)
+    # 禁态 hint 随监控开关同步显隐（toggled(bool) 与 setHidden(bool) 签名匹配直连）
+    self.captureWatchCheckBox.toggled.connect(self._dispatch_hint.setHidden)
 
   # 打开「监控与投递配置」webview 弹窗（capture.db 三实体管理；watch 关也可预配置）
   # 宿主锚定主窗口而非本弹窗：webview 视图活到退出经 _on_cleanup_done 有序拆解；

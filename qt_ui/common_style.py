@@ -12,12 +12,20 @@ DIALOG_BASE = qss('''
   QLabel{
     color:$TEXT;
   }
+
+  QLabel:disabled{
+    color:$DISABLED_TEXT;
+  }
 ''')
 
 # 模块内文字色（QWidget 模块非 Dialog，只补文字，不动底色）
 MODULE_TEXT = qss('''
   QLabel{
     color:$TEXT;
+  }
+
+  QLabel:disabled{
+    color:$DISABLED_TEXT;
   }
 ''')
 
@@ -64,6 +72,12 @@ LINE_EDIT = qss('''
   QLineEdit:focus{
     border:1px solid $BORDER_FOCUS;
   }
+
+  QLineEdit:disabled{
+    color:$DISABLED_TEXT;
+    border:1px solid $DISABLED_BORDER;
+    background-color:$DISABLED_BG;
+  }
 ''')
 
 SPIN_BOX = qss('''
@@ -78,12 +92,22 @@ SPIN_BOX = qss('''
   QSpinBox:focus{
     border:1px solid $BORDER_FOCUS;
   }
+
+  QSpinBox:disabled{
+    color:$DISABLED_TEXT;
+    border:1px solid $DISABLED_BORDER;
+    background-color:$DISABLED_BG;
+  }
 ''')
 
-# 复选框：文字暖深棕 + 暖色指示框，选中态暖橙填充
+# 复选框：文字暖深棕 + 暖色指示框，选中态暖橙填充；禁态灰化、勾选保留态调淡橙
 CHECK_BOX = qss('''
   QCheckBox{
     color:$TEXT;
+  }
+
+  QCheckBox:disabled{
+    color:$DISABLED_TEXT;
   }
 
   QCheckBox::indicator{
@@ -98,6 +122,16 @@ CHECK_BOX = qss('''
     background-color:$ACCENT;
     border:1px solid $ACCENT_DEEP;
   }
+
+  QCheckBox::indicator:disabled{
+    border:1px solid $DISABLED_BORDER;
+    background-color:$DISABLED_BG;
+  }
+
+  QCheckBox::indicator:checked:disabled{
+    background-color:$ACCENT_DIM;
+    border:1px solid $DISABLED_BORDER;
+  }
 ''')
 
 TEXT_EDIT = qss('''
@@ -111,6 +145,12 @@ TEXT_EDIT = qss('''
 
   QTextEdit:focus{
     border:1px solid $BORDER_FOCUS;
+  }
+
+  QTextEdit:disabled{
+    color:$DISABLED_TEXT;
+    border:1px solid $DISABLED_BORDER;
+    background-color:$DISABLED_BG;
   }
 ''')
 
@@ -141,6 +181,13 @@ COMBO_BOX = qss('''
   {
     width:10px;
     height:10px;
+  }
+
+  QComboBox:disabled
+  {
+    color:$DISABLED_TEXT;
+    border:1px solid $DISABLED_BORDER;
+    background-color:$DISABLED_BG;
   }
 ''')
 
@@ -193,6 +240,11 @@ LIST_WIDGET = qss('''
   QListWidget::item:selected{
     border-bottom:1px solid $BORDER_FOCUS;
     color:$ACCENT_TEXT;
+  }
+
+  QListWidget:disabled{
+    border:1px solid $DISABLED_BORDER;
+    background-color:$DISABLED_BG;
   }
 ''')
 

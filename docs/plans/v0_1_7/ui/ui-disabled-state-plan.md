@@ -164,7 +164,15 @@ QCheckBox::indicator:checked:disabled{ background-color:$ACCENT_DIM; border:1px 
 
 ## 7. 实施记录
 
-（待实施）
+### 2026-12-28 实施完成（§6 步骤 1–4）
+
+- **theme.py**：`PALETTE` +`'ACCENT_DIM': (222, 175, 120)`（置于 ACCENT_DEEP 后）
+- **common_style.py**：`CHECK_BOX` 补 `QCheckBox:disabled` + `::indicator:disabled` + `::indicator:checked:disabled` 三条；`DIALOG_BASE`/`MODULE_TEXT` 各补 `QLabel:disabled`；`LINE_EDIT`/`SPIN_BOX`/`TEXT_EDIT`/`COMBO_BOX`/`LIST_WIDGET` 各补 `:disabled` 一条
+- **main_win_style.py**：内联 `QSpinBox` 块补 `QSpinBox:disabled`
+- **mitmproxy_config_win_style.py**：改多行组合写法 + 追加 `#dispatchHintLabel` 选择器（9pt `$DISABLED_TEXT`）
+- **mitmproxy_config_dialog.py**：`captureWatchCheckBox.setToolTip` 代码覆盖 .ui 旧文案（顺带去除已过时的「编辑面为后续迭代」）；`init_ui` 建 `_dispatch_hint`（x20 y574 w225 h30，初态 `capture_watch is not True` → show）；`add_events` +`toggled → setHidden` 直连
+- **验证**：`ruff check .` 归零；`pytest` 511 passed / 1 skipped；样式模块 import 渲染无 KeyError、`ACCENT_DIM` 字面量在位
+- **遗留**：手动矩阵冒烟 §5 待真机执行（重点 `checked:disabled` 形态与 hint 显隐联动）
 
 ## 8. 方案修正
 

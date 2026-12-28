@@ -165,4 +165,10 @@ window = qss('''
   QSpinBox:focus{
     border:1px solid $BORDER_FOCUS;
   }
+
+  QSpinBox:disabled{
+    color:$DISABLED_TEXT;
+    border:1px solid $DISABLED_BORDER;
+    background-color:$DISABLED_BG;
+  }
 ''') + CHECK_BOX
