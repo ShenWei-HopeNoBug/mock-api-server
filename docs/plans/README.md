@@ -24,6 +24,7 @@
 | [capture-rule-code-rename-plan](v0_1_7/capture/capture-rule-code-rename-plan.md) | `schema/capture/v1.sql` / `lib/db/capture_db.py` / `app_types` / `lib/{capture,agent_dispatch}/` / `qt_win/capture_config_edit_dialog.py` / `tests` / web 仓 `views/captureRule`+协议类型 | `capture_rule.id`→`code`、`rule_sink.rule_id`→`rule_code`、`CaptureEventPayload.rule_id`→`rule_code`：三实体标识符词汇统一（`CODE_PATTERN` 手填语义），消除与 mock.db `generate_uuid` id 惯例的语义冲突；直接改 v1 schema（未发布窗口），破坏性桥契约同批发布 | 已实施 |
 | [capture-config-dialog-teardown-plan](v0_1_7/capture/capture-config-dialog-teardown-plan.md) | `qt_win/capture_config_edit_dialog.py` / `qt_win/mitmproxy_config_dialog.py` / `qt_win/app.py` | webview 弹窗假死修复：关 webview 再关配置弹窗主窗口假死——会话中途销毁 `QWebEngineView` 的 GPU/IPC teardown 挂 GUI 线程 → 宿主锚定主窗口 + 隐藏复用（对齐兄弟弹窗生命周期）+ pick_* 回 GUI 线程 + devtools 孤儿窗收编 | 已实施 |
 | [capture-config-dialog-modality-changes](v0_1_7/capture/capture-config-dialog-modality-changes.md) | `qt_win/mitmproxy_config_dialog.py` | webview 弹窗 `WindowModal`→`ApplicationModal`：打开期间抓包配置弹窗不可操作（父子锁死等效），弃真父子挂靠（父 exec() 返回即 GC 连坐析构 webview 假死链） | 已实施 |
+| [capture-rule-status-list-changes](v0_1_7/capture/capture-rule-status-list-changes.md) | `lib/db/capture_db.py` / `lib/capture/rules.py` / `app_types` / `tests` / web 仓 `captureRule` | `trigger.response_status` 收窄 `List[int]`（空=任意）：修启停回写 `[]` 拒写 + 存量「任意」规则永不命中双 bug（web 同批） | 已实施 |
 
 ## v0_1_6/
 
