@@ -410,7 +410,32 @@ Qt 主进程（投递层）
 
 推解决"开跑"，拉解决"跑中感知"；v1 推送面可收窄至"一个冷启动 webhook"。事件包预留 `run_id`/`step_seq` 关联位，命中事件可直接挂入 `test_run_step`，接上"传感器→测试编排"闭环。
 
+## 续：2026-12-29 —— 落地状态快照
+
+> 性质：实施进度对账，非新议题；权威状态以 `plans/README.md` 状态列与各 plan 文档为准，本节不随每次提交即时刷新。
+
+### §8.2 落地序对账
+
+| 落地序 | 状态 | 依据 |
+|---|---|---|
+| 1. 抽消费者缝 | ✅ 已实施 | v0_1_6 `capture-consumer-seam-plan`：`FlowDispatcher` 顺序派发 + `CaptureConsumer` 协议 + 单消费者异常隔离，`done()` 归位为 `flush_all()` |
+| 2. 录制改 micro-batch | ✅ 已实施 | v0_1_6 `capture-micro-batch-plan`：`incremental_save`/`flush_batch_size` + pending/key_index/dead_keys 三层去重 + `capture_session_id` 溯源列；开关关 = 旧语义向后兼容 |
+| 3. 发射器浏览器 + CA 引导 | ✅ 主路径已实施 | v0_1_6 `capture-managed-browser-plan`：Chrome/Edge 探测（auto/chrome/edge 档）+ SPKI pin 免装 CA（缺失回落整旗豁免）+ Job Object 父死陪葬 + 孤儿清扫 + 退出可重开 + profile 持久/重置；系统级 CA 一键安装 UX 未做（SPKI pin 绕道解了证书门槛） |
+| 4. `capture_event` + `list_capture_events` | ❌ 未实施 | 事件仍内存 deque 环形缓冲 + 日志行，无表无 MCP 拉取——「叫醒有、抓手无」 |
+| 5. 规则引擎 + 投递 sinks | ✅ 主干已实施 | v0_1_7 系列：method/url_pattern/response_status 谓词 + cooldown/dedupe/suppressed_count + `mask_sensitive` 脱敏 + `capture.db` 五表（词表/规则/rule_sink/sink/类型子表）+ `devin_cli` sink（session_locked 驻留、解锁聚合 digest、`agent_dispatch` 总闸默认关）+ webview 三实体 CRUD；webhook/outbox/toast sink 未起步 |
+| 6. `mode:local` / 反向代理 | ❌ 未实施 | 仍 regular 正向代理；redirector 打包验证未做 |
+
+### 对讨论正文的增量修正
+
+- **§1.2 现状快照已过账**：录制不再是「`response_cache_dict` 攒批、`done()` 一次性入库」；规则集不在 `capture_rules.json` 而是走了 capture.db 路线（五表范式化 + FK 引用完整性），装配期快照经 share_dict 下传子进程；`include_path` 已归位为录制消费者订阅条件。
+- **§4.5/§5 的 MCP 文档化方向已先行实施**：`get_mock_guide`（topic/url/file_path 三通道）+ instructions 握手注入 + docstring 机制摘要 + `_mcp_result` 补 `requires_restart` + `docs/mcp` 文档集（v0_1_6 `mcp-agent-guide-plan` 系列）；§5.5 后段（annotations、错误 `hint`、MRTR/Tasks、`server/discover`）未起步。
+- **§6.5 schema 草案与实际定形差异**：规则主键定为 `code`（CODE_PATTERN 手填语义，非 `id`）；`response_json_assert` 未实现（谓词仍 method/url_pattern/response_status 三项）；`trigger.source` 仅 `capture`；事件载荷定形为 `CaptureEventPayload`（`dedupe_key`/`suppressed_count`/`resp_md5`/`resp_size`/截断 excerpt）。
+- **澄清二的推拉分流**：「推」= `devin_cli` 单执行体落地；「拉」（`capture_event` 持久化）未建，`run_id`/`step_seq` 关联位未加，test_run 联动未起步。
+- **澄清一的桌宠 toast**：单向出声原则仍无实现承接，桌宠未接事件管线（纯展示）。
+- **gap 台账时效**：[CAPTURE_WATCH_AGENT_DISPATCH_GAP_REVIEW](../reports/CAPTURE_WATCH_AGENT_DISPATCH_GAP_REVIEW.md)（2026-12-13）中 A1–A3/B1/E1/E2 已随 `capture-config-db-plan` 等落地；剩余有效缺口为 B2 成本闸（`min_interval`/`daily_cap`）、C 批（事件持久化/MCP 拉取/明细 UI）、D 批（断言 DSL、会话发现引导、sink 生态、`run_id`/`step_seq` 关联位）。
+
 ## 9. 关联文档
 
 - [PRODUCT_DIRECTION_DISCUSSION](PRODUCT_DIRECTION_DISCUSSION.md) —— 上位讨论（定位、竞品、迭代方向；本文档第 2/8 节与其"第二层/第三层"衔接）
 - [TEST_GROUP_DESIGN_DISCUSSION](TEST_GROUP_DESIGN_DISCUSSION.md) —— 测试组方案（begin/finish 布防闭环、Tasks 同构的 run handle、哨兵联动点）
+- [CAPTURE_WATCH_AGENT_DISPATCH_GAP_REVIEW](../reports/CAPTURE_WATCH_AGENT_DISPATCH_GAP_REVIEW.md) —— watch×投递差距台账（2026-12-13，部分缺口已由 capture.db 外置落地，见上文续节）
