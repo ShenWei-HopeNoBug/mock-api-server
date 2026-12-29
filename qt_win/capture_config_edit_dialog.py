@@ -27,7 +27,7 @@ from config.enum.BIZ_CODE import BIZ_PARAM_INVALID, BIZ_PARAM_MISSING
 from config.theme import qc
 from lib.agent_dispatch import resolve_devin_path
 from lib.bridge_lib import BridgeDispatcher
-from lib.capture import match_capture_rule
+from lib.capture import get_agent_dispatch_env, match_capture_rule
 from lib.db import CaptureDB, CaptureDBCache
 from lib.db.utils import _fail
 from lib.decorate import error_catch
@@ -268,9 +268,12 @@ class CaptureConfigEditDialog(QDialog):
   def _handle_sink_delete(self, params: Dict[str, Any]) -> OperationResult:
     return self._capture_db().delete_sink(params.get('code', ''))
 
-  # devin 可执行文件探测可见化：与 sink 装配同一条 resolve_devin_path 链
+  # devin 可执行文件探测可见化：与 sink 装配同一条 resolve_devin_path 链；
+  # 桥参未传时回落全局环境键（agent_dispatch.devin_path）
   def _handle_sink_probe_devin(self, params: Dict[str, Any]) -> Dict[str, Any]:
-    path, source = resolve_devin_path(params.get('devin_path') or '')
+    configured = params.get('devin_path') or \
+      get_agent_dispatch_env(self.work_dir).get('devin_path', '')
+    path, source = resolve_devin_path(configured)
     return {'path': path, 'source': source}
 
   # ---- 通用系统能力（/system 命名空间与 capture 解耦，别的面板可复用） ----

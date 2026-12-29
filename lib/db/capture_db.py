@@ -128,9 +128,6 @@ def validate_agent_sink(code: str, config: DevinCliSinkConfig) -> Optional[str]:
       return 'devin_cli sink 缺 session_id（目标会话须 Desktop 亲生）'
     if not config.get('workdir') or not isinstance(config.get('workdir'), str):
       return 'devin_cli sink 缺 workdir（spawn cwd = agent 作业目录）'
-    devin_path = config.get('devin_path', '')
-    if not isinstance(devin_path, str):
-      return f'devin_path 非法（{devin_path}），须为字符串'
     retry_seconds = config.get('retry_seconds', 120)
     if isinstance(retry_seconds, bool) or not isinstance(retry_seconds, (int, float)) or retry_seconds <= 0:
       return f'retry_seconds 非法（{retry_seconds}），须为正数'
@@ -472,7 +469,7 @@ class CaptureDB(BaseSQLiteDB):
   @_ensure_open(default={})
   def list_sinks(self, enabled_only: bool = False) -> Dict[str, DevinCliSinkConfig]:
     """sink 全集：code → DevinCliSinkConfig（含 enabled）；类型未知行 warn-skip 前向兼容"""
-    sql = '''SELECT s.code, s.type, s.enabled, d.session_id, d.workdir, d.devin_path,
+    sql = '''SELECT s.code, s.type, s.enabled, d.session_id, d.workdir,
                     d.retry_seconds, d.queue_cap
              FROM agent_sink s LEFT JOIN agent_sink_devin_cli d ON d.code = s.code'''
     if enabled_only:
@@ -512,7 +509,7 @@ class CaptureDB(BaseSQLiteDB):
   ) -> List[Dict[str, Any]]:
     where_sql, sql_params = self._sink_where(query or AgentSinkQuery())
     rows = self._conn.execute(
-      f'''SELECT s.code, s.type, s.enabled, d.session_id, d.workdir, d.devin_path,
+      f'''SELECT s.code, s.type, s.enabled, d.session_id, d.workdir,
                  d.retry_seconds, d.queue_cap, s.created_at, s.updated_at,
                  (SELECT COUNT(*) FROM rule_sink rs WHERE rs.sink_code = s.code) AS ref_count
           FROM agent_sink s LEFT JOIN agent_sink_devin_cli d ON d.code = s.code
@@ -525,7 +522,7 @@ class CaptureDB(BaseSQLiteDB):
         continue
       result.append({
         'code': r[0], **config,
-        'created_at': r[8], 'updated_at': r[9], 'ref_count': r[10],
+        'created_at': r[7], 'updated_at': r[8], 'ref_count': r[9],
       })
     return result
 
@@ -538,7 +535,7 @@ class CaptureDB(BaseSQLiteDB):
   @_ensure_open(default=None)
   def get_sink(self, code: str) -> Optional[DevinCliSinkConfig]:
     row = self._conn.execute(
-      '''SELECT s.code, s.type, s.enabled, d.session_id, d.workdir, d.devin_path,
+      '''SELECT s.code, s.type, s.enabled, d.session_id, d.workdir,
                 d.retry_seconds, d.queue_cap
          FROM agent_sink s LEFT JOIN agent_sink_devin_cli d ON d.code = s.code
          WHERE s.code=?''', (code,)).fetchone()
@@ -554,9 +551,8 @@ class CaptureDB(BaseSQLiteDB):
         'enabled': bool(row[2]),
         'session_id': row[3] or '',
         'workdir': row[4] or '',
-        'devin_path': row[5] or '',
-        'retry_seconds': row[6] if row[6] is not None else 120.0,
-        'queue_cap': row[7] if row[7] is not None else 50,
+        'retry_seconds': row[5] if row[5] is not None else 120.0,
+        'queue_cap': row[6] if row[6] is not None else 50,
       }
     DB_LOGGER.warning(f'sink {row[0]} 类型不支持（{sink_type}），跳过')
     return None
@@ -581,14 +577,14 @@ class CaptureDB(BaseSQLiteDB):
           (code, config['type'], enabled_int, enabled_int))
         if config['type'] == 'devin_cli':
           conn.execute(
-            '''INSERT INTO agent_sink_devin_cli (code, session_id, workdir, devin_path, retry_seconds, queue_cap)
-               VALUES (?, ?, ?, ?, ?, ?)
+            '''INSERT INTO agent_sink_devin_cli (code, session_id, workdir, retry_seconds, queue_cap)
+               VALUES (?, ?, ?, ?, ?)
                ON CONFLICT(code) DO UPDATE SET
                  session_id=excluded.session_id, workdir=excluded.workdir,
-                 devin_path=excluded.devin_path, retry_seconds=excluded.retry_seconds,
+                 retry_seconds=excluded.retry_seconds,
                  queue_cap=excluded.queue_cap''',
             (code, config.get('session_id', ''), config.get('workdir', ''),
-             config.get('devin_path', ''), float(config.get('retry_seconds', 120)),
+             float(config.get('retry_seconds', 120)),
              int(config.get('queue_cap', 50))))
       return _ok()
     except sqlite3.IntegrityError as e:

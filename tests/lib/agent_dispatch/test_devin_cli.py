@@ -150,13 +150,16 @@ class TestDevinCliSinkQueue:
     first = sink.queue.get_nowait()
     assert first['url'].endswith('/2')
 
-  def test_unavailable_sink_not_started(self, monkeypatch):
-    # devin_path 无效 + PATH/候选全灭 → 不可用，start 不起线程
-    monkeypatch.setattr('lib.agent_dispatch.devin_cli._devin_candidates', lambda: [])
-    monkeypatch.setattr('lib.agent_dispatch.devin_cli.shutil.which', lambda name: None)
+  def test_devin_path_injected_from_assembly(self):
+    # devin_path 由装配层解析后注入：sink 原样用作 spawn 可执行位，不自探测
+    runner = _FakeRunner([])
     sink = DevinCliSink(
-      code='bad', session_id='s', workdir='.', devin_path='Z:\\nonexistent\\devin.exe',
-      runner=_FakeRunner([]))
-    assert sink.available is False
+      code='s', session_id='x', workdir='.', devin_path='Z:\\custom\\devin.exe',
+      runner=runner)
     sink.start()
-    assert sink._thread is None
+    sink.put(_payload())
+    try:
+      assert _wait_for(lambda: len(runner.calls) >= 1)
+      assert runner.calls[0][0][0] == 'Z:\\custom\\devin.exe'
+    finally:
+      sink.stop()

@@ -10,7 +10,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from acp_client import AcpError, AcpProcess
-from probe_common import preamble, report, transcript_path, WORK_DIR
+from probe_common import WORK_DIR, preamble, report, transcript_path
 
 
 def main() -> int:

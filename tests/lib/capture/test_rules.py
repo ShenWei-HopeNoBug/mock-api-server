@@ -2,6 +2,7 @@
 from app_types.mitmproxy_types import CaptureRule
 from config.work_file import MITMPROXY_CONFIG_PATH
 from lib.capture import (
+  get_agent_dispatch_env,
   is_agent_dispatch_enabled,
   is_capture_watch_enabled,
   match_capture_rule,
@@ -100,12 +101,34 @@ class TestIsAgentDispatchEnabled:
     _write_mitmproxy_config(tmp_work_dir, {})
     assert is_agent_dispatch_enabled(tmp_work_dir) is False
 
-  def test_true_and_false(self, tmp_work_dir):
-    _write_mitmproxy_config(tmp_work_dir, {'agent_dispatch': True})
+  def test_enabled_dict(self, tmp_work_dir):
+    _write_mitmproxy_config(tmp_work_dir, {'agent_dispatch': {'enabled': True}})
     assert is_agent_dispatch_enabled(tmp_work_dir) is True
-    _write_mitmproxy_config(tmp_work_dir, {'agent_dispatch': False})
+    _write_mitmproxy_config(tmp_work_dir, {'agent_dispatch': {'enabled': False}})
     assert is_agent_dispatch_enabled(tmp_work_dir) is False
 
-  def test_invalid_falls_back_false(self, tmp_work_dir):
+  def test_non_dict_falls_back_false(self, tmp_work_dir):
+    # 严格读：非 dict 域（含旧 bool 形态）一律回落 False
+    _write_mitmproxy_config(tmp_work_dir, {'agent_dispatch': True})
+    assert is_agent_dispatch_enabled(tmp_work_dir) is False
     _write_mitmproxy_config(tmp_work_dir, {'agent_dispatch': 'yes'})
     assert is_agent_dispatch_enabled(tmp_work_dir) is False
+
+
+class TestGetAgentDispatchEnv:
+  def test_reads_devin_path(self, tmp_work_dir):
+    _write_mitmproxy_config(tmp_work_dir, {
+      'agent_dispatch': {'enabled': True, 'devin_path': r'B:\bin\devin.exe'}})
+    assert get_agent_dispatch_env(tmp_work_dir) == {'devin_path': r'B:\bin\devin.exe'}
+
+  def test_missing_or_empty_falls_back(self, tmp_work_dir):
+    _write_mitmproxy_config(tmp_work_dir, {})
+    assert get_agent_dispatch_env(tmp_work_dir) == {'devin_path': ''}
+    _write_mitmproxy_config(tmp_work_dir, {'agent_dispatch': {'enabled': True}})
+    assert get_agent_dispatch_env(tmp_work_dir) == {'devin_path': ''}
+
+  def test_non_str_or_non_dict_falls_back(self, tmp_work_dir):
+    _write_mitmproxy_config(tmp_work_dir, {'agent_dispatch': {'devin_path': 7}})
+    assert get_agent_dispatch_env(tmp_work_dir) == {'devin_path': ''}
+    _write_mitmproxy_config(tmp_work_dir, {'agent_dispatch': 'yes'})
+    assert get_agent_dispatch_env(tmp_work_dir) == {'devin_path': ''}

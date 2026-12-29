@@ -150,9 +150,10 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.captureWatchCheckBox.setToolTip(
       '命中 capture.db 已启用规则的请求产生监控事件；开启后「投递到 agent」可选')
 
-    # agent 投递总闸回填（缺失/非法回落不勾选；投递是付费副作用，安全向默认）
+    # agent 投递总闸回填（dict.enabled；缺失/非法回落不勾选；投递是付费副作用，安全向默认）
     agent_dispatch = self.mitmproxy_config_manager.get(key='agent_dispatch')
-    self.agentDispatchCheckBox.setChecked(agent_dispatch is True)
+    self.agentDispatchCheckBox.setChecked(
+      isinstance(agent_dispatch, dict) and agent_dispatch.get('enabled') is True)
     self.agentDispatchCheckBox.setEnabled(capture_watch is True)
     # 禁态原因 hint：投递受监控订阅门控（禁用控件不出 tooltip，原因常驻明示；显隐联动见 add_events）
     self._dispatch_hint = QLabel('※ 投递到 agent 需先开启监控规则触发', self)
@@ -271,10 +272,11 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
       key='capture_watch',
       value=self.captureWatchCheckBox.isChecked(),
     )
-    self.mitmproxy_config_manager.set(
-      key='agent_dispatch',
-      value=self.agentDispatchCheckBox.isChecked(),
-    )
+    # agent_dispatch 为对象域（enabled + devin_path 等环境键）：读改写保住其余键
+    agent_dispatch = self.mitmproxy_config_manager.get(key='agent_dispatch')
+    agent_dispatch = dict(agent_dispatch) if isinstance(agent_dispatch, dict) else {}
+    agent_dispatch['enabled'] = self.agentDispatchCheckBox.isChecked()
+    self.mitmproxy_config_manager.set(key='agent_dispatch', value=agent_dispatch)
     self.close()
 
   # 重置托管浏览器数据：勾选弹窗选 kind 逐删；文件锁报错并入占用提示

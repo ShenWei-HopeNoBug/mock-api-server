@@ -105,7 +105,7 @@ WORK_FILE_DICT = {
       "managed_browser_kind": "auto",
       "capture_record": True,
       "capture_watch": False,
-      "agent_dispatch": False
+      "agent_dispatch": {"enabled": False, "devin_path": ""}
     }
   },
   # ---------------------------------------------------

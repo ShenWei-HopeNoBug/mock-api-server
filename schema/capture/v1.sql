@@ -62,7 +62,6 @@ CREATE TABLE IF NOT EXISTS agent_sink_devin_cli (
   code          TEXT PRIMARY KEY REFERENCES agent_sink(code) ON DELETE CASCADE ON UPDATE CASCADE,
   session_id    TEXT NOT NULL DEFAULT '',      -- 目标 Devin 本地会话 id（Desktop 亲生）
   workdir       TEXT NOT NULL DEFAULT '',      -- spawn cwd = 会话工作目录 = agent 作业目录
-  devin_path    TEXT NOT NULL DEFAULT '',      -- 空 = 自动探测（PATH → 常见安装位）
   retry_seconds REAL NOT NULL DEFAULT 120,
   queue_cap     INTEGER NOT NULL DEFAULT 50
 );

@@ -25,7 +25,7 @@ def _etype(code='order.paid', **kw):
 def _sink(**kw) -> DevinCliSinkConfig:
   base: DevinCliSinkConfig = {
     'type': 'devin_cli', 'enabled': True, 'session_id': 'sess-1', 'workdir': r'B:\work',
-    'devin_path': '', 'retry_seconds': 120, 'queue_cap': 50,
+    'retry_seconds': 120, 'queue_cap': 50,
   }
   base.update(kw)
   return base

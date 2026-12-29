@@ -24,15 +24,36 @@ def _rule(sinks=None, rule_code='test.rule', enabled=True) -> CaptureRule:
 
 
 def _sink_config(tmp_work_dir, **kw):
-  # devin_path 用本测试文件保证 available，不触真 devin
   base = {
     'type': 'devin_cli',
     'session_id': 'sess-x',
     'workdir': tmp_work_dir,
-    'devin_path': __file__,
   }
   base.update(kw)
   return base
+
+
+# 本测试文件即视为合法 devin 路径：装配传参即解析成功，不触真 devin
+DEVIN_PATH = __file__
+
+
+class TestResolveDevinPath:
+  def test_configured_path(self):
+    assert cfg.resolve_devin_path(__file__) == (__file__, 'configured')
+
+  def test_configured_missing_falls_back_to_path(self, monkeypatch):
+    monkeypatch.setattr(cfg.shutil, 'which', lambda name: 'P:\\devin.exe')
+    assert cfg.resolve_devin_path('Z:\\gone\\devin.exe') == ('P:\\devin.exe', 'path_env')
+
+  def test_candidate_fallback(self, monkeypatch):
+    monkeypatch.setattr(cfg.shutil, 'which', lambda name: None)
+    monkeypatch.setattr(cfg, '_devin_candidates', lambda: [__file__])
+    assert cfg.resolve_devin_path('') == (__file__, 'candidate')
+
+  def test_all_fail_returns_none(self, monkeypatch):
+    monkeypatch.setattr(cfg.shutil, 'which', lambda name: None)
+    monkeypatch.setattr(cfg, '_devin_candidates', lambda: [])
+    assert cfg.resolve_devin_path('') == (None, None)
 
 
 class TestBuildRuleSinkMap:
@@ -66,18 +87,31 @@ class TestCreateAgentDispatcher:
 
   def test_disabled_sink_skipped(self, tmp_work_dir):
     sinks = {'inbox': _sink_config(tmp_work_dir, enabled=False)}
-    assert create_agent_dispatcher([_rule(sinks=['inbox'])], sinks, enabled=True) is None
+    assert create_agent_dispatcher(
+      [_rule(sinks=['inbox'])], sinks, enabled=True, devin_path=DEVIN_PATH) is None
+
+  def test_devin_probe_failure_skips_devin_sinks(self, tmp_work_dir, monkeypatch):
+    # 探测全灭 → devin 系 sink 全体不建 → 无可用 sink → None
+    monkeypatch.setattr(cfg.shutil, 'which', lambda name: None)
+    monkeypatch.setattr(cfg, '_devin_candidates', lambda: [])
+    sinks = {'inbox': _sink_config(tmp_work_dir)}
+    assert create_agent_dispatcher(
+      [_rule(sinks=['inbox'])], sinks, enabled=True,
+      devin_path='Z:\\gone\\devin.exe') is None
 
   def test_builds_only_referenced_sinks(self, tmp_work_dir):
     sinks = {
       'inbox': _sink_config(tmp_work_dir),
       'lonely': _sink_config(tmp_work_dir),
     }
-    dispatcher = create_agent_dispatcher([_rule(sinks=['inbox'])], sinks, enabled=True)
+    dispatcher = create_agent_dispatcher(
+      [_rule(sinks=['inbox'])], sinks, enabled=True, devin_path=DEVIN_PATH)
     try:
       assert dispatcher is not None
       # 未被规则引用的 lonely 不实例化（不占 worker 线程）
       assert set(dispatcher._sinks.keys()) == {'inbox'}
+      # 全局路径解析后注入 sink 的 spawn 可执行位
+      assert dispatcher._sinks['inbox']._devin_path == DEVIN_PATH
     finally:
       if dispatcher is not None:
         dispatcher.stop()
@@ -85,13 +119,19 @@ class TestCreateAgentDispatcher:
 
 class TestBuildSinkValidation:
   def test_bad_type_and_missing_fields(self, tmp_work_dir):
-    assert cfg._build_sink('x', {'type': 'webhook'}) is None
-    assert cfg._build_sink('x', {'type': 'devin_cli', 'workdir': tmp_work_dir}) is None
+    assert cfg._build_sink('x', {'type': 'webhook'}, DEVIN_PATH) is None
+    assert cfg._build_sink('x', {'type': 'devin_cli', 'workdir': tmp_work_dir}, DEVIN_PATH) is None
     assert cfg._build_sink(
-      'x', {'type': 'devin_cli', 'session_id': 's', 'workdir': 'Z:\\nonexistent\\'}) is None
+      'x', {'type': 'devin_cli', 'session_id': 's', 'workdir': 'Z:\\nonexistent\\'},
+      DEVIN_PATH) is None
+
+  def test_devin_path_none_skips(self, tmp_work_dir):
+    # 探测失败注入 None：devin 系 sink 不建（warn 装配层已打，此处静默）
+    assert cfg._build_sink('x', _sink_config(tmp_work_dir), None) is None
 
   def test_optional_fields_fall_back(self, tmp_work_dir):
-    sink = cfg._build_sink('x', _sink_config(tmp_work_dir, retry_seconds='bad', queue_cap=-1))
+    sink = cfg._build_sink(
+      'x', _sink_config(tmp_work_dir, retry_seconds='bad', queue_cap=-1), DEVIN_PATH)
     assert sink is not None
     assert sink.retry_seconds == DEFAULT_RETRY_SECONDS
     assert sink.queue.maxsize == DEFAULT_QUEUE_CAP

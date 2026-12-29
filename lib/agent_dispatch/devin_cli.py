@@ -3,12 +3,10 @@
 #
 # 投递语义（手工实测）：
 # - `devin -r <session_id> -p <msg>` 往既有本地会话追加一回合，退出即放锁；
-# - 目标会话被 Desktop 加载期间持锁（关闭视图后 ~15min 自动释放），
+# - 目标会话被 Desktop 加载期间持锁（关闭视图后 ~10min 自动释放），
 #   期间注入报 session_locked（retryable）→ 队首驻留 + retry_seconds 间隔重试；
 # - 驻留期新事件并入待发，恢复后聚合为一条 digest 补灌（省 agent 回合）。
-import os
 import queue
-import shutil
 import subprocess
 import threading
 from typing import Callable, List, Optional, Tuple
@@ -26,37 +24,6 @@ LOCKED_MARKERS = ('session_locked', 'already open in another process')
 
 # spawn 执行体签名：(args, cwd) → (退出码, 合并输出)；测试注入假实现
 SpawnRunner = Callable[[List[str], str], Tuple[int, str]]
-
-
-# devin.exe 自动探测候选：devin_path 空 / PATH 未装时的兜底（Windsurf 捆绑位）
-def _devin_candidates() -> List[str]:
-  suffix = os.path.join(
-    'Windsurf', 'resources', 'app', 'extensions', 'windsurf', 'devin', 'bin', 'devin.exe')
-  roots = [
-    os.environ.get('ProgramFiles', ''),
-    os.environ.get('ProgramFiles(x86)', ''),
-    os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Programs'),
-  ]
-  return [os.path.join(root, suffix) for root in roots if root]
-
-
-# 解析 devin 可执行文件：显式配置 → PATH → 常见安装位；
-# 返回 (路径, 来源 'configured'|'path_env'|'candidate')，全灭 (None, None)；code 仅作日志标签。
-# 模块级导出供 sink 装配与 UI probe_devin 探测共用同链。
-def resolve_devin_path(configured: str, code: str = '') -> Tuple[Optional[str], Optional[str]]:
-  if configured:
-    if os.path.isfile(configured):
-      return configured, 'configured'
-    APP_LOGGER.warning(
-      'agent sink {} devin_path 指向文件不存在（{}），回落自动探测'.format(code, configured))
-  found = shutil.which('devin') or shutil.which('devin.exe')
-  if found:
-    return found, 'path_env'
-  for candidate in _devin_candidates():
-    if os.path.isfile(candidate):
-      return candidate, 'candidate'
-  APP_LOGGER.warning('agent sink {} 未探测到 devin 可执行文件，投递不可用'.format(code))
-  return None, None
 
 
 # 默认 spawn 执行体：stdout+stderr 合并读回，超时强杀
@@ -91,7 +58,7 @@ class DevinCliSink:
       code: str,
       session_id: str,
       workdir: str,
-      devin_path: str = '',
+      devin_path: str,
       retry_seconds: float = 120.0,
       queue_cap: int = 50,
       runner: Optional[SpawnRunner] = None,
@@ -107,14 +74,13 @@ class DevinCliSink:
     self.dropped_count: int = 0
     self._stopping = threading.Event()
     self._runner = runner or _default_runner
-    self._devin_path = resolve_devin_path(devin_path, self.code)[0]
-    # devin 可执行文件探测失败 = sink 不可用：装配照建但 worker 不进场
-    self.available: bool = self._devin_path is not None
+    # devin 可执行路径由装配层统一解析注入（探测失败时本 sink 不会被装配）
+    self._devin_path = devin_path
     self._thread: Optional[threading.Thread] = None
 
-  # 启动 worker 线程（幂等；不可用 sink 不进场）
+  # 启动 worker 线程（幂等）
   def start(self) -> None:
-    if not self.available or self._thread is not None:
+    if self._thread is not None:
       return
     self._thread = threading.Thread(
       target=self._run, daemon=True, name='agent-sink-{}'.format(self.code))

@@ -5,7 +5,7 @@
 # 规则源为 capture.db（lib.db.CaptureDB 装配期读库快照，经 share_dict 下传子进程）；
 # 本文件不再持有规则集，只保留谓词与开关读取。
 import os
-from typing import List
+from typing import Dict, List
 
 from app_types.mitmproxy_types import CaptureRule
 from config.work_file import MITMPROXY_CONFIG_PATH
@@ -41,18 +41,42 @@ def is_capture_watch_enabled(work_dir: str) -> bool:
   return value
 
 
-# 读取抓包配置中 agent_dispatch 投递总闸（缺失/非法回落 False：投递是付费副作用，安全向默认）
+# 读取抓包配置中 agent_dispatch.enabled 投递总闸（dict 域；非 dict/缺失回落 False：
+# 投递是付费副作用，安全向默认）
 def is_agent_dispatch_enabled(work_dir: str) -> bool:
-  value = _read_mitmproxy_switch(work_dir, 'agent_dispatch')
+  value = _read_mitmproxy_value(work_dir, 'agent_dispatch')
   if value is None:
     return False
-  return value
+  if isinstance(value, dict):
+    return value.get('enabled') is True
+  APP_LOGGER.warning('agent_dispatch 配置非法（{}），回落默认值 False'.format(value))
+  return False
+
+
+# 读取 agent_dispatch 环境域（devin_path 等机器级键）：devin_* 系执行体共用的
+# 全局配置点；非 dict/非法值逐项 warn 回落默认
+def get_agent_dispatch_env(work_dir: str) -> Dict[str, str]:
+  value = _read_mitmproxy_value(work_dir, 'agent_dispatch')
+  if value is not None and not isinstance(value, dict):
+    APP_LOGGER.warning('agent_dispatch 配置非法（{}），环境键回落默认'.format(value))
+    value = None
+  domain = value or {}
+  devin_path = domain.get('devin_path', '')
+  if not isinstance(devin_path, str):
+    APP_LOGGER.warning('agent_dispatch.devin_path 非法（{}），回落自动探测'.format(devin_path))
+    devin_path = ''
+  return {'devin_path': devin_path}
+
+
+# mitmproxy_config.json 原值读取（无类型判断）；开关/域各自再校验
+def _read_mitmproxy_value(work_dir: str, key: str):
+  config_path = os.path.abspath(r'{}{}'.format(work_dir, MITMPROXY_CONFIG_PATH))
+  return ConfigFileManager(path=config_path).get(key=key)
 
 
 # 严格 bool 开关读取：True/False 原样返回，缺失返回 None，非法值 warn 后返回 None
 def _read_mitmproxy_switch(work_dir: str, key: str):
-  config_path = os.path.abspath(r'{}{}'.format(work_dir, MITMPROXY_CONFIG_PATH))
-  value = ConfigFileManager(path=config_path).get(key=key)
+  value = _read_mitmproxy_value(work_dir, key)
   if isinstance(value, bool):
     return value
   if value is not None:

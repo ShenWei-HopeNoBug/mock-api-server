@@ -94,4 +94,16 @@
 
 ## 9. 实施记录
 
-（待实施回填）
+按计划 §7 全部落位（v0.1.7 分支）：
+
+- **开关/环境读取**：`work_file` 默认值 `{"enabled": False, "devin_path": ""}`；`rules.py` 拆 `_read_mitmproxy_value`（原值）/`_read_mitmproxy_switch`（bool 域）两层，`is_agent_dispatch_enabled` 严格读 `dict.enabled`（非 dict warn+False，无 bool 兼容），新增 `get_agent_dispatch_env` 返回 `{'devin_path': str}`
+- **schema/DAO/类型**：`agent_sink_devin_cli.devin_path` 列删除（v1.sql 就地）；`validate_agent_sink`、SELECT×3、`row→dict`、INSERT 同步去字段（list_sinks_page 行索引 8/9/10→7/8/9）
+- **执行体/装配**：`resolve_devin_path`/`_devin_candidates` 迁至 `config.py` 并经 `__init__.py` 再导出（`probe_devin` 桥 handler 调用稳定）；`DevinCliSink(devin_path: str)` 收装配层已解析路径，`available` 字段退役（dispatcher 改 `getattr(sink,'available',True)` 给异类执行体留位）；`create_agent_dispatcher(..., devin_path='')` 仅当被引用 sink 含 devin-* 类型才解析一次，失败 = devin 系全体跳过
+- **调用点**：`app.py` 传 `get_agent_dispatch_env(...).devin_path`；`mitmproxy_config_dialog` 读 `dict.enabled` + 读改写整对象保 `devin_path`；`probe_devin` 桥参未传时回落全局环境键
+- **本地实例**：`server/config/mitmproxy_config.json` → `{"enabled": true, "devin_path": ""}`；`server/data/capture.db` `ALTER TABLE ... DROP COLUMN devin_path` 已执行
+- **web-v3**：`devin_path` 列/表单项/类型/`captureConfig.d.ts`/`pickFile` 链全删；「探测」按钮从行级挪为页级「探测 devin」（`probeDevin({})` 走 env→PATH→安装位全局链，语义对齐全局配置）
+- **验证**：`pytest` 全绿、`ruff check` 归零（顺手清理 explore/ 三个存量 lint 位）；web 侧 `lint:changed`/`format:changed` 归零
+
+方案修正：实施期新增 `DEVIN_SINK_TYPES = ('devin_cli', 'devin_acp')` 类型元组做「是否需要解析 devin」的前置判断，为 acp sink 预留位。
+
+待办（留后续批）：mitmproxy 配置弹窗 `devin_path` 输入框 UI；抓包实战 `devin -r` 投递手验（真实会话）。

@@ -8,7 +8,12 @@ from .constants import (
 )
 from .dispatcher import FlowDispatcher
 from .rule_match import RuleMatchConsumer
-from .rules import is_agent_dispatch_enabled, is_capture_watch_enabled, match_capture_rule
+from .rules import (
+  get_agent_dispatch_env,
+  is_agent_dispatch_enabled,
+  is_capture_watch_enabled,
+  match_capture_rule,
+)
 from .static_asset import StaticAssetConsumer
 
 __all__ = [
@@ -20,6 +25,7 @@ __all__ = [
   'RuleMatchConsumer',
   'StaticAssetConsumer',
   'WATCH_EVENT_QUEUE_CAP',
+  'get_agent_dispatch_env',
   'is_agent_dispatch_enabled',
   'is_capture_watch_enabled',
   'match_capture_rule',

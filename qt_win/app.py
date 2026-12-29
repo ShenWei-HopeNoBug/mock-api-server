@@ -44,6 +44,7 @@ from lib.app_lib import (
 )
 from lib.capture import (
   WATCH_EVENT_QUEUE_CAP,
+  get_agent_dispatch_env,
   is_agent_dispatch_enabled,
   is_capture_watch_enabled,
 )
@@ -704,8 +705,10 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       # capture.db 装配快照：启用规则 + sink 集（本次会话冻结，改库重启抓包生效）
       capture_rules, sinks = self._load_capture_snapshot()
       # agent 投递装配：总闸关 / 无规则引用 / 无可用 sink 返回 None = 基建不进场
+      # devin_path 为全局环境键（agent_dispatch.devin_path），装配层一次解析注入
       self._agent_dispatcher = create_agent_dispatcher(
-        capture_rules, sinks, is_agent_dispatch_enabled(self.work_dir))
+        capture_rules, sinks, is_agent_dispatch_enabled(self.work_dir),
+        devin_path=get_agent_dispatch_env(self.work_dir).get('devin_path', ''))
 
     # 网络监听端口检查
     if is_local_port_occupied(self.catch_server_port):

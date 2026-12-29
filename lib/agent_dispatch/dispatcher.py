@@ -28,7 +28,7 @@ class AgentDispatcher:
     codes = self._rule_sink_map.get(payload.get('rule_code', ''), [])
     for code in codes:
       sink = self._sinks.get(code)
-      if sink is None or not sink.available:
+      if sink is None or not getattr(sink, 'available', True):
         if code not in self._unusable_warned:
           self._unusable_warned.add(code)
           reason = '未装配' if sink is None else '不可用'

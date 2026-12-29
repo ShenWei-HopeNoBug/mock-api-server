@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+from types import SimpleNamespace
+
 from app_types.mitmproxy_types import CaptureEventPayload
 from lib.agent_dispatch import AgentDispatcher, DevinCliSink
 
@@ -26,7 +28,7 @@ def _payload(rule_code='test.rule', **kw) -> CaptureEventPayload:
 
 
 def _sink(code='s1') -> DevinCliSink:
-  # 不 start：dispatch 只入队不起线程；devin_path 用本文件保证 available
+  # 不 start：dispatch 只入队不起线程；devin_path 为装配层注入的已解析路径
   return DevinCliSink(code=code, session_id='s', workdir='.', devin_path=__file__)
 
 
@@ -51,13 +53,12 @@ class TestAgentDispatcher:
     # 同一未知 sink code 只记一次告警节流
     assert dispatcher._unusable_warned == {'ghost'}
 
-  def test_unavailable_sink_skips_and_warns(self, monkeypatch):
-    monkeypatch.setattr('lib.agent_dispatch.devin_cli._devin_candidates', lambda: [])
-    monkeypatch.setattr('lib.agent_dispatch.devin_cli.shutil.which', lambda name: None)
-    sink = DevinCliSink(code='bad', session_id='s', workdir='.', devin_path='Z:\\none\\devin.exe')
-    dispatcher = AgentDispatcher(sinks={'inbox': sink}, rule_sink_map={'test.rule': ['inbox']})
+  def test_unavailable_sink_skips_and_warns(self):
+    # available=False 的异类执行体 sink 跳过投递并告警节流（devin 系由装配层裁决不带该位）
+    dispatcher = AgentDispatcher(
+      sinks={'inbox': SimpleNamespace(available=False)},
+      rule_sink_map={'test.rule': ['inbox']})
     dispatcher.dispatch(_payload())
-    assert sink.queue.qsize() == 0
     assert 'inbox' in dispatcher._unusable_warned
 
   def test_fan_out_to_multiple_sinks(self):

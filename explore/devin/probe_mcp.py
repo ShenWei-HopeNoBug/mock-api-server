@@ -4,7 +4,6 @@
 #   B 路径：session/new mcpServers 显式挂载（ACP 声明 mcpCapabilities http+sse）
 #
 # 版本基线：devin 3000.17.27 探明
-import json
 import os
 import sys
 import urllib.request

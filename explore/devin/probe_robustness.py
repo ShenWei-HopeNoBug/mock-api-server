@@ -108,7 +108,7 @@ def main() -> int:
 
     # --- 场景 4：噪音统计 ---
     report('OBSERVE', f'stderr 行数={len(acp.stderr_lines)} '
-                      f'非 JSON 混入 stdout={sum(1 for l in acp.stderr_lines if l.startswith("[stdout"))}')
+                      f'非 JSON 混入 stdout={sum(1 for line in acp.stderr_lines if line.startswith("[stdout"))}')
 
     return 0
   except (AcpError, TimeoutError, RuntimeError) as e:
