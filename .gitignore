@@ -36,6 +36,9 @@ Thumbs.db
 # Agent 本地配置（会话生成，不入库）
 .devin/mcp_config.local.json
 
+# 探索脚本运行产物（transcript 流水，不入库）
+explore/**/transcripts/
+
 # 运行时数据与工作产物（生成于工作目录，不入库）
 /system
 /static

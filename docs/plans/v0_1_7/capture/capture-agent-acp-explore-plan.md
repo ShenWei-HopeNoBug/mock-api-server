@@ -1,5 +1,6 @@
 # devin acp 投递通道可行性探索方案
 
+> **版本基线**：`devin 3000.17.27`（`B:\Windsurf\resources\app\extensions\windsurf\devin\bin\devin.exe`）——CLI 协议面随版本演进，本方案与探针结论仅对该基线有效；探针脚本内置版本自检，漂移时先比对再采信结果
 > 来源讨论：[CAPTURE_PROXY_AND_AGENT_HOOK_DISCUSSION](../../../discussions/CAPTURE_PROXY_AND_AGENT_HOOK_DISCUSSION.md) §4.3/§6.4/§7.4（app→agent 数据交换、合成 webhook、投递层拓扑）+ 2026-12-29 会话讨论（sink 数据结构评审 → 唤起方案靠谱度 → ACP 候选）
 > 前置方案：[capture-agent-sink-plan](capture-agent-sink-plan.md)（已落地；本探索验证其 `devin_cli` 执行体的换代/变体可能，不触碰既有管线）
 > 性质：**可行性探索（spike）**，交付物是结论矩阵，不是可上线代码；探针脚本落 `explore/devin/` 留档，产物 transcripts 不入库
@@ -159,4 +160,38 @@ explore/devin/
 
 ## 11. 实施记录
 
-（待实施回填）
+### 2026-12-29 —— 探针全量跑通（devin 3000.17.27）
+
+执行环境：`devin 3000.17.27`（基线一致，各探针版本自检通过）；workdir=`B:\project\pycharm\mock-server-workspace`；全量双向流水存 `explore/devin/transcripts/`（未入库）。探针产生的 8 个测试会话已 `devin rm --force` 清理，`devin daemon` 已停，验证用后台 MCP 进程已收。
+
+#### 结论矩阵
+
+| # | 判定 | 证据 |
+|---|---|---|
+| Q1 握手 | ✅ | `initialize` 直通；`agentCapabilities.loadSession=true`、`mcpCapabilities={http,sse}`；`authMethods` 空——复用 `devin auth login` 态，**免 authenticate**（registry 矩阵 27/43 auth_required 的坑 devin 没踩） |
+| Q2 锁语义 | ⚠️ 锁仍在，但方向反转后成特性 | ACP 会话**进 `devin list`**（Desktop 可见）；ACP 持有的会话对 `devin -r` 返回 `session_locked`——锁协议共享，ACP 不是免锁通道。但方向反着读：**我方 ACP client 持有的专用 sink 会话天然排他**，Desktop/`-r` 无法染指。`session/close` 返回 `{}` 成功但**不放锁**（负向发现）；Desktop 打开 ACP 会话是否抢锁未实测（人工步骤跳过，见遗留项） |
+| Q3 隔离 | ✅ | 会话 B 对会话 A 授意的数字无记忆——fresh-per-event 前提成立，上下文污染在协议层消掉 |
+| Q4 连续性 | ✅ 部分 | `session/load` 续接成功（agent 记得前一会话事实）；`session/fork` → `-32601 Method not found`（devin 未实现，fork 模式不可用） |
+| Q5 权限 | ✅（双刃剑） | **零 `session/request_permission`**：工具自主执行到底（echo、grep、读文件、跑 sqlite 全程无批准往返）——无人值守天然通；代价是 agent 侧无安全闸，闸门得我方在 prompt/工具面自控 |
+| Q6 MCP 抓手 | ✅ **超出预期** | devin 启动时自动连接全局 `mcp_config.json` 配置项——agent **免 `session/new` 传参**即见 `mock-api-server` 工具面，实测真实调用 `list_mock_apis`/`get_mock_guide` 完成任务。「叫醒+抓手」闭环**不依赖 sink 形态、零配置成本**（唯一前提：mock MCP 服务在跑） |
+| Q7 daemon | ✅ | `daemon status` 可见会话驻留（client 断开不清场）；daemon 持有同样进锁协议；`daemon stop` 正常卸载 |
+| Q8 鲁棒 | ✅ | `session/cancel` → `stopReason=cancelled`（~2.5s）；kill acp 进程 → 在途请求 0s 内 `-32000` 失败（管道关闭即时传播，不会悬挂）；`devin rm` 删除生效；stderr 噪音不构成 stdout 解析干扰 |
+
+#### 决策出口
+
+命中出口矩阵第二行 + 附加上限：
+
+- **锁仍在** → `acp` 不构成「免锁换代」，但「我方持有专用会话=天然排他」使锁从缺陷变语义——**方向推荐：sink 新增 `acp` 执行体，配 `session_mode: fresh|pinned`（daemon 常驻持有），不再借用户会话**
+- **Q6 独立价值确认** → 全局 `mcp_config.json` 已让被唤醒 agent 出生自带 mock 工具面，「叫醒+抓手」闭环在现有 `devin_cli` sink 上就已部分成立（agent 被 `-r -p` 戳醒后同样能调 MCP——前提同样是服务在跑）
+- 现场观察：agent 遇 `list_mock_apis` 报 `unable to open database file`（探针环境 db 路径 quirk）后**自主迂回直读 sqlite 完成作答**——工具可达性与数据正确性是两件事，prompt 契约要预期 agent 的迂回行为
+
+#### 遗留开放项
+
+- Desktop 打开 ACP 会话是否抢锁（人工步骤两次跳过未验；若抢，sink 会话被用户误打开的恢复策略要设计）
+- `session/new` 的 `mcpServers` 参数形态未验（全局配置已够用，该项失去优先级）
+- ACP v2、`--permission-mode` 对 acp 的生效路径未追（Q5 显示默认即 autonomous）
+- `claude -p`/`codex exec` 对照仍属口头记录（devin 侧结论足够推进，对照降级为备选）
+
+#### 转正式 plan 时的输入结论
+
+`acp` sink 执行体设计要点：常驻 ACP client（in-process 即可，不必 daemon）+ 专用会话池（fresh=每事件 `session/new`、pinned=首事件建会话后 `session/load` 复用）+ prompt 应答循环复用 `acp_client.py` 骨架 + GC 策略（`devin rm` 轮换清旧会话防 Desktop 列表膨胀）。sink 数据结构的 `session_id`/`workdir` 语义在 fresh 模式下需重定义（session_id 退化为内部缓存值）。
