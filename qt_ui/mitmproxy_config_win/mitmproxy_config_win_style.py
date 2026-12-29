@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 from config.theme import qss
-from qt_ui.common_style import CHECK_BOX, COMBO_BOX, DIALOG_BASE, SPIN_BOX, button_group
+from qt_ui.common_style import CHECK_BOX, COMBO_BOX, DIALOG_BASE, LINE_EDIT, SPIN_BOX, button_group
 
 window = (
-  DIALOG_BASE + button_group('#confirmPushButton', '#resetManagedBrowserButton')
-  + SPIN_BOX + CHECK_BOX + COMBO_BOX
+  DIALOG_BASE + button_group(
+    '#confirmPushButton', '#resetManagedBrowserButton', '#devinPathPickButton')
+  + SPIN_BOX + CHECK_BOX + COMBO_BOX + LINE_EDIT
   + qss('''
   #dispatchHintLabel{
     color:$DISABLED_TEXT;

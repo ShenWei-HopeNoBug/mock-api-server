@@ -5,7 +5,16 @@ import shutil
 from typing import Optional
 
 from PySide6.QtCore import QRect, Qt
-from PySide6.QtWidgets import QCheckBox, QDialog, QLabel, QListView, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+  QCheckBox,
+  QDialog,
+  QFileDialog,
+  QLabel,
+  QListView,
+  QPushButton,
+  QVBoxLayout,
+  QWidget,
+)
 
 from app_types.app_gui_types import AppServerRunningData
 from config.work_file import DEFAULT_WORK_DIR, MITMPROXY_CONFIG_PATH, WORK_FILE_DICT
@@ -155,10 +164,13 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.agentDispatchCheckBox.setChecked(
       isinstance(agent_dispatch, dict) and agent_dispatch.get('enabled') is True)
     self.agentDispatchCheckBox.setEnabled(capture_watch is True)
+    # devin_path 环境键回填（dict 域；非 str/缺失回落空串 = 自动探测）
+    devin_path = agent_dispatch.get('devin_path', '') if isinstance(agent_dispatch, dict) else ''
+    self.devinPathLineEdit.setText(devin_path if isinstance(devin_path, str) else '')
     # 禁态原因 hint：投递受监控订阅门控（禁用控件不出 tooltip，原因常驻明示；显隐联动见 add_events）
     self._dispatch_hint = QLabel('※ 投递到 agent 需先开启监控规则触发', self)
     self._dispatch_hint.setObjectName('dispatchHintLabel')
-    self._dispatch_hint.setGeometry(20, 574, 225, 30)
+    self._dispatch_hint.setGeometry(20, 614, 225, 30)
     self._dispatch_hint.setVisible(capture_watch is not True)
 
     # http_path 编辑模组
@@ -201,6 +213,7 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.captureWatchCheckBox.toggled.connect(self.agentDispatchCheckBox.setEnabled)
     # 禁态 hint 随监控开关同步显隐（toggled(bool) 与 setHidden(bool) 签名匹配直连）
     self.captureWatchCheckBox.toggled.connect(self._dispatch_hint.setHidden)
+    self.devinPathPickButton.clicked.connect(self.pick_devin_path)
 
   # 打开「监控与投递配置」webview 弹窗（capture.db 三实体管理；watch 关也可预配置）
   # 宿主锚定主窗口而非本弹窗：webview 视图活到退出经 _on_cleanup_done 有序拆解；
@@ -240,6 +253,10 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     if not self.captureRecordCheckBox.isChecked() and not self.captureWatchCheckBox.isChecked():
       msg_error(self, '抓包配置', '录制与监控至少启用一项！')
       return
+    # devin_path 软检：非空且文件不存在提示但仍写库（装配时回落自动探测）
+    devin_path = self.devinPathLineEdit.text().strip()
+    if devin_path and not os.path.isfile(devin_path):
+      msg_info(self, '抓包配置', 'devin 路径指向的文件不存在，仍会保存；装配时将回落自动探测。')
     self.mitmproxy_config_manager.set(
       key='include_path',
       value=self.http_path_edit_weight.get_list(),
@@ -276,8 +293,17 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     agent_dispatch = self.mitmproxy_config_manager.get(key='agent_dispatch')
     agent_dispatch = dict(agent_dispatch) if isinstance(agent_dispatch, dict) else {}
     agent_dispatch['enabled'] = self.agentDispatchCheckBox.isChecked()
+    agent_dispatch['devin_path'] = devin_path
     self.mitmproxy_config_manager.set(key='agent_dispatch', value=agent_dispatch)
     self.close()
+
+  # devin 可执行文件选择：QFileDialog 回填输入框（非空校验交给 confirm 软检）
+  def pick_devin_path(self) -> None:
+    path, _selected = QFileDialog.getOpenFileName(
+      self, '选择 devin 可执行文件', self.devinPathLineEdit.text().strip(),
+      'Executable (*.exe)')
+    if path:
+      self.devinPathLineEdit.setText(path)
 
   # 重置托管浏览器数据：勾选弹窗选 kind 逐删；文件锁报错并入占用提示
   def reset_managed_browser(self) -> None:

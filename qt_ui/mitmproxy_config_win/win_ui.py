@@ -16,14 +16,14 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QImage, QKeySequence, QLinearGradient, QPainter,
     QPalette, QPixmap, QRadialGradient, QTransform)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
-    QLabel, QLayout, QPushButton, QSizePolicy,
-    QSpinBox, QVBoxLayout, QWidget)
+    QLabel, QLayout, QLineEdit, QPushButton,
+    QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 
 class Ui_Dialog(object):
     def setupUi(self, Dialog):
         if not Dialog.objectName():
             Dialog.setObjectName(u"Dialog")
-        Dialog.resize(520, 624)
+        Dialog.resize(520, 664)
         self.verticalLayoutWidget = QWidget(Dialog)
         self.verticalLayoutWidget.setObjectName(u"verticalLayoutWidget")
         self.verticalLayoutWidget.setGeometry(QRect(20, 20, 481, 381))
@@ -88,14 +88,28 @@ class Ui_Dialog(object):
         self.agentDispatchCheckBox.setGeometry(QRect(350, 532, 160, 32))
         self.agentDispatchCheckBox.setFont(font)
         self.agentDispatchCheckBox.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.devinPathLabel = QLabel(Dialog)
+        self.devinPathLabel.setObjectName(u"devinPathLabel")
+        self.devinPathLabel.setGeometry(QRect(20, 572, 80, 32))
+        self.devinPathLabel.setFont(font)
+        self.devinPathLabel.setAlignment(Qt.AlignVCenter)
+        self.devinPathLineEdit = QLineEdit(Dialog)
+        self.devinPathLineEdit.setObjectName(u"devinPathLineEdit")
+        self.devinPathLineEdit.setGeometry(QRect(105, 572, 295, 30))
+        self.devinPathLineEdit.setFont(font)
+        self.devinPathPickButton = QPushButton(Dialog)
+        self.devinPathPickButton.setObjectName(u"devinPathPickButton")
+        self.devinPathPickButton.setGeometry(QRect(410, 572, 90, 30))
+        self.devinPathPickButton.setFont(font)
+        self.devinPathPickButton.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.confirmPushButton = QPushButton(Dialog)
         self.confirmPushButton.setObjectName(u"confirmPushButton")
-        self.confirmPushButton.setGeometry(QRect(430, 574, 71, 30))
+        self.confirmPushButton.setGeometry(QRect(430, 614, 71, 30))
         self.confirmPushButton.setFont(font)
         self.confirmPushButton.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.captureConfigPushButton = QPushButton(Dialog)
         self.captureConfigPushButton.setObjectName(u"captureConfigPushButton")
-        self.captureConfigPushButton.setGeometry(QRect(250, 574, 170, 30))
+        self.captureConfigPushButton.setGeometry(QRect(250, 614, 170, 30))
         self.captureConfigPushButton.setFont(font)
         self.captureConfigPushButton.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
@@ -127,6 +141,12 @@ class Ui_Dialog(object):
         self.agentDispatchCheckBox.setToolTip(QCoreApplication.translate("Dialog", u"\u76d1\u63a7\u4e8b\u4ef6\u6295\u9012\u5230 agent sink\uff08\u987b\u76d1\u63a7\u89c4\u5219\u89e6\u53d1\u5f00\u3001\u89c4\u5219\u7ed1\u5b9a\u53ef\u7528 sink\uff1b\u6bcf\u6761\u6295\u9012\u4e3a\u4e00\u6b21 agent \u56de\u5408\uff09", None))
 #endif // QT_CONFIG(tooltip)
         self.agentDispatchCheckBox.setText(QCoreApplication.translate("Dialog", u"\u6295\u9012\u5230 agent", None))
+        self.devinPathLabel.setText(QCoreApplication.translate("Dialog", u"devin \u8def\u5f84\uff1a", None))
+#if QT_CONFIG(tooltip)
+        self.devinPathLineEdit.setToolTip(QCoreApplication.translate("Dialog", u"devin \u53ef\u6267\u884c\u6587\u4ef6\u5168\u5c40\u8def\u5f84\uff08agent_dispatch.devin_path\uff09\uff1b\u7559\u7a7a\u81ea\u52a8\u63a2\u6d4b", None))
+#endif // QT_CONFIG(tooltip)
+        self.devinPathLineEdit.setPlaceholderText(QCoreApplication.translate("Dialog", u"\u7559\u7a7a\u81ea\u52a8\u63a2\u6d4b\uff08PATH \u2192 \u5e38\u89c1\u5b89\u88c5\u4f4d\uff09", None))
+        self.devinPathPickButton.setText(QCoreApplication.translate("Dialog", u"\u9009\u62e9\u6587\u4ef6\u2026", None))
         self.confirmPushButton.setText(QCoreApplication.translate("Dialog", u"\u786e\u5b9a", None))
 #if QT_CONFIG(tooltip)
         self.captureConfigPushButton.setToolTip(QCoreApplication.translate("Dialog", u"\u4e8b\u4ef6\u7c7b\u578b / \u89e6\u53d1\u89c4\u5219 / \u6295\u9012 sink \u7684\u53ef\u89c6\u5316\u7ba1\u7406\uff08capture.db\uff09", None))
