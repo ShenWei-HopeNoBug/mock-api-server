@@ -55,26 +55,70 @@
 | `probe_permission.py` | Q5：工具调用是否触发权限请求 |
 | `probe_mcp.py` | Q6：mock MCP（127.0.0.1:8765）可达性与真实调用 |
 | `probe_robustness.py` | Q8：cancel / kill 在途失败 / `devin rm` GC / 噪音统计 |
+| `probe_lock2.py` | 二轮自动批：锁释放时机（ACP/CLI）/ `session/delete` / v2 协商 / `-r` 反向锁+跨目录 / 大 payload |
+| `probe_desktop_reverse.py` | 二轮人工：Desktop 持锁下我方 load/prompt/`-r` 三向探测（参数 `<session_id>`） |
+| `probe_desktop_lock.py` | 已退役：交互式 stdin 循环在 agent shell 不可写，功能由 reverse 探针替代（留档参考） |
 
 重跑：`uv run python explore/devin/probe_<x>.py`（前置：`devin auth login` 态有效；
 probe_mcp 需 mock MCP 服务在跑：`uv run python -c "from module.mcp_server import run_mcp_server; run_mcp_server(work_dir='.')"`）。
+
+## 二轮补验（2026-12-29 下午，全绿）
+
+锁语义全链路 + 零碎能力项，见 `probe_lock2.py` / `probe_desktop_reverse.py`。
+
+### 锁机制完整图景（核心收获）
+
+- **锁 = `.lock` 文件的排他文件句柄**，内容只是 PID。`session_locks/` 下 1200+ 残留文件
+  永不清理——**活性看「文件是否被活进程打开」，不看文件存在**（`cat` 得 "Device or
+  resource busy" = 有人持有；可读 = 持有者已死的残留）。
+- **释放时机分持有者类型**：
+  | 持有者 | 释放时机 | 实测 |
+  |---|---|---|
+  | ACP/daemon 进程 | 进程死亡即释 | **≤10s**（sink 崩溃恢复零成本） |
+  | `devin -r`/`-p` 一次性 CLI | 进程退出即释 | **≤10s** |
+  | Desktop | **打开视图即持锁**，切走后驻留计时 | **≈10min**（传言 15min 的实测值） |
+- **Desktop 仅「查看打开」就抢锁**：`session/load` → `[-32015] "already open in
+  another process"`；`devin -r` → `session_locked` 同文案。对称地，我方持锁时
+  Desktop 打不开该会话（撞同样提示）——**漏洞窗口 = sink 未持有期间用户点开**。
+- **错误面分两条**：`-32015`（load 阶段，锁拒、文案明确）vs `-32016`（prompt 阶段，
+  「本进程未加载该会话」——与锁无关）。S4b 期间的 `-32016` 是未加载不是锁拒；
+  `session/prompt` 前必须 `session/load`（进程内 loaded-set 语义）。
+- **ACP 可 attach 外部会话**：锁释放后 `session/load`+`prompt` CLI 建的会话成功——
+  pinned-sink 可以领养既有会话，不强制自建。
+
+### 其余补验项
+
+| 项 | 结果 |
+|---|---|
+| `session/delete` | ✅ 存在且生效（返回 `{}`，`devin list` 中消失）——GC 可走纯 ACP |
+| v2 协商 | `protocolVersion=2` 请求回落到 **1**——devin v1-only |
+| `-r` 跨 workdir | ✅ 错误 cwd 下 `-r` 照常寻址+注入——**`workdir` 不是寻址键**，只过滤 `devin list` 与决定 spawn 执行目录（sink schema 悬案结案） |
+| 大 payload | 10KB/100KB/1MB 全通（1.6s/2.3s/10.0s）——stdin JSON-RPC 无体积焦虑 |
+| 会话持久化 | 无 prompt 的 `session/new` 不落盘（GC 时 `no session found`）——会话至少要喂一轮 |
+| `session/close` | 返回 `{}` 成功但**不放锁**（进程内 loaded-set 不随 close 卸载） |
+
+### 补验后对 sink 立项的修正输入
+
+- **锁窗口收窄成「未持有期间」**：acp sink 应**常驻持有**专用会话（load 后不放），
+  让 Desktop 撞 "already open" 提示挡在门外；比「用时 attach」安全。
+- **崩溃恢复很便宜**：进程死掉锁 ≤10s 秒释，sink 重启重连无死窗。
+- **Desktop 误开兜底**：若 sink 进程恰好没持有（启动间隙/重启中）用户点开 →
+  load 吃 `-32015` → 按 ~10min 驻留期退避，重试节奏建议 60s 起步。
+- `-r` 寻址与 workdir 无关 → sink 的 `workdir` 字段语义纯化：它只是 **agent 作业目录**
+  （`session/new` 的 cwd），不承担寻址职责。
 
 ## 未验证条目（升级 devin 或立项前需补）
 
 | 项 | 现状 | 影响 |
 |---|---|---|
-| **Desktop 打开 ACP 会话是否抢锁** | 人工步骤两次跳过未验 | 若抢：sink 会话被用户误点开 → 投递被拒 → 需恢复策略设计。**立项前必补一次人工验证** |
-| `-r` 持锁 → ACP `session/prompt` 方向 | 仅验证 ACP 持锁 → `-r` 被拒单向 | 反向若同样互斥则双向对称，影响并发调度设计 |
-| 锁释放时机 | `session/close` 确认不放锁；自然释放机制（超时/进程退出）未探明 | 专用会话的锁生命周期管理策略 |
 | `session/new` 的 `mcpServers` 参数形态 | 全局配置已够用，未验参数注入 | per-sink 定制工具面时需要 |
-| `devin -r` 跨 workdir 寻址 | 悬置（sink schema 评审遗留） | 决定 `workdir`/`session_id` 字段语义重定位 |
 | `--permission-mode` 对 acp 生效路径 | 默认 autonomous 已够用，flag 路径未追 | 需要收紧权限时的配置入口 |
-| ACP v2 协商 | 探针只发 v1；devin 是否实现 v2 未知 | v2 的 `session/resume`/`fork` 等能力面 |
-| `session/delete`（ACP 原生删除） | 用的 `devin rm` CLI，ACP 侧方法未试 | 纯协议栈实现时的 GC 路径 |
-| 大 payload 投递 | prompt 长度上限/性能未压测 | digest 聚合超长的兜底（`--prompt-file` 思路是否适用 acp 未知） |
-| daemon 长驻稳定性 | 短验通过；长时运行/内存/断线重连未测 | 常驻 sink 进程模型选型 |
+| ACP v2 | 确认协商回落 v1；v2 能力面（resume/fork 等）随 devin 升级再探 | fork 原语若落地是隔离+连续兼得的新选项 |
+| `session/unload`/`session/close` 的放锁语义 | close 不放锁已确认；是否存在显式 unload 未穷举 | 常驻持有模型下「主动放锁」的需求 |
+| Desktop 持锁期间 sink 会话可见性表现 | Desktop UI 上撞 "already open" 的具体提示形态未截图 | UX 细节，非阻塞 |
+| daemon 长驻稳定性 | 短验通过；长时运行/内存/断线重连未测 | 常驻 sink 进程模型选型（in-process 已够则跳过） |
 | `claude -p` / `codex exec` 对照 | 口头记录未探针 | devin 结论已够推进，对照降级备选；跨 agent 抽象立项时再补 |
-| auth 过期场景 | 当前登录态有效未遇阻 | token 过期后无人值守的恢复路径 |
+| auth 过期场景 | 当前登录态有效未遇阻 | token 过期后无人值守的恢复路径（ops 条目） |
 
 ## 对 sink 立项的输入结论
 

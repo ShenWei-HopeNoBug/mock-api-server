@@ -118,10 +118,14 @@ def transcript_path(name: str) -> str:
   return os.path.join(TRANSCRIPTS_DIR, f'{name}-{stamp}.jsonl')
 
 
-# 探针公共前置：控制台编码 + 版本自检 + workdir 存在性（失败即退）
+# 探针公共前置：控制台编码 + banner + 版本自检 + workdir 存在性（失败即退）
 def preamble(script_name: str) -> None:
   _fix_console_encoding()
   print(f'===== {script_name} | workdir={WORK_DIR} =====', flush=True)
+  check_devin_version()
+  if not os.path.isdir(WORK_DIR):
+    report('FAIL', f'workdir 不存在: {WORK_DIR}（可 DEVIN_PROBE_WORKDIR 覆盖）')
+    sys.exit(2)
 
 
 # 统一 initialize：clientCapabilities 只声明真会应答的（fs 读写真做，terminal 不声明——
@@ -194,7 +198,3 @@ class PromptCollector:
     self.tool_calls.clear()
     self.update_kinds.clear()
     self.permission_count = 0
-  check_devin_version()
-  if not os.path.isdir(WORK_DIR):
-    report('FAIL', f'workdir 不存在: {WORK_DIR}（可 DEVIN_PROBE_WORKDIR 覆盖）')
-    sys.exit(2)
