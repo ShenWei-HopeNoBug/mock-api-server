@@ -25,6 +25,7 @@
 | [capture-config-dialog-teardown-plan](v0_1_7/capture/capture-config-dialog-teardown-plan.md) | `qt_win/capture_config_edit_dialog.py` / `qt_win/mitmproxy_config_dialog.py` / `qt_win/app.py` | webview 弹窗假死修复：关 webview 再关配置弹窗主窗口假死——会话中途销毁 `QWebEngineView` 的 GPU/IPC teardown 挂 GUI 线程 → 宿主锚定主窗口 + 隐藏复用（对齐兄弟弹窗生命周期）+ pick_* 回 GUI 线程 + devtools 孤儿窗收编 | 已实施 |
 | [capture-config-dialog-modality-changes](v0_1_7/capture/capture-config-dialog-modality-changes.md) | `qt_win/mitmproxy_config_dialog.py` | webview 弹窗 `WindowModal`→`ApplicationModal`：打开期间抓包配置弹窗不可操作（父子锁死等效），弃真父子挂靠（父 exec() 返回即 GC 连坐析构 webview 假死链） | 已实施 |
 | [capture-rule-status-list-changes](v0_1_7/capture/capture-rule-status-list-changes.md) | `lib/db/capture_db.py` / `lib/capture/rules.py` / `app_types` / `tests` / web 仓 `captureRule` | `trigger.response_status` 收窄 `List[int]`（空=任意）：修启停回写 `[]` 拒写 + 存量「任意」规则永不命中双 bug（web 同批） | 已实施 |
+| [capture-agent-acp-explore-plan](v0_1_7/capture/capture-agent-acp-explore-plan.md) | `explore/devin/`（新增七探针脚本）/ `.gitignore` | `devin acp`（ACP 协议通道）作 watch 投递换代执行体的可行性 spike：锁语义/隔离性/load 续接/权限应答/挂 mock MCP/process-model 八问验证，transcript-first；既有代码零改动，产出结论矩阵再立项 | 待实施 |
 
 ### ui/
 
