@@ -27,7 +27,8 @@
 | [capture-rule-status-list-changes](v0_1_7/capture/capture-rule-status-list-changes.md) | `lib/db/capture_db.py` / `lib/capture/rules.py` / `app_types` / `tests` / web 仓 `captureRule` | `trigger.response_status` 收窄 `List[int]`（空=任意）：修启停回写 `[]` 拒写 + 存量「任意」规则永不命中双 bug（web 同批） | 已实施 |
 | [capture-agent-acp-explore-plan](v0_1_7/capture/capture-agent-acp-explore-plan.md) | `explore/devin/`（新增七探针脚本）/ `.gitignore` | `devin acp`（ACP 协议通道）作 watch 投递换代执行体的可行性 spike：锁语义/隔离性/load 续接/权限应答/挂 mock MCP/process-model 八问验证，transcript-first；既有代码零改动，产出结论矩阵再立项 | 已完成 |
 | [capture-agent-dispatch-env-plan](v0_1_7/capture/capture-agent-dispatch-env-plan.md) | `config/work_file.py` / `lib/capture/rules.py` / `qt_win/{mitmproxy_config_dialog,app}.py` / `schema/capture/v1.sql` / `lib/db/capture_db.py` / `app_types` / `lib/agent_dispatch/{config,devin_cli}.py` / `tests` + web 仓 `captureSink` | `agent_dispatch` bool→对象域（`enabled`+`devin_path` 全局化）：sink 删 devin_path 列、解析收敛全局→PATH→捆绑位、装配一次注入；未发布窗口破坏性改造零迁移 | 已实施 |
-| [capture-devin-path-ui-plan](v0_1_7/capture/capture-devin-path-ui-plan.md) | `qt_ui/mitmproxy_config_win/{win_ui.ui,win_ui.py,mitmproxy_config_win_style.py}` / `qt_win/mitmproxy_config_dialog.py` | env 域 UI 批收口：抓包配置弹窗补 `devin_path` 输入行（label+QLineEdit+选择文件），插行 40px + 按钮行/窗高下移；.ui 编辑→uic 再生成 | 待实施 |
+| [capture-devin-path-ui-plan](v0_1_7/capture/capture-devin-path-ui-plan.md) | `qt_ui/mitmproxy_config_win/{win_ui.ui,win_ui.py,mitmproxy_config_win_style.py}` / `qt_win/mitmproxy_config_dialog.py` | env 域 UI 批收口：抓包配置弹窗补 `devin_path` 输入行（label+QLineEdit+选择文件），插行 40px + 按钮行/窗高下移；.ui 编辑→uic 再生成 | 已实施 |
+| [capture-devin-path-readonly-changes](v0_1_7/capture/capture-devin-path-readonly-changes.md) | `qt_ui/mitmproxy_config_win/{win_ui.ui,win_ui.py,mitmproxy_config_win_style.py}` / `qt_win/mitmproxy_config_dialog.py` | `devin_path` 输入框只读化：对齐主面板 workdir 范式（禁用态+elide+tooltip 全文），member 存真值，补「清空」按钮回退自动探测 | 待实施 |
 
 ### ui/
 

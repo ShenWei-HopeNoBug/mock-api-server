@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 import copy
+import html
 import os
 import shutil
+import textwrap
 from typing import Optional
 
 from PySide6.QtCore import QRect, Qt
@@ -109,6 +111,8 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.http_path_edit_weight: Optional[ListEditModule] = None
     # static_path 编辑模组
     self.static_path_edit_weight: Optional[ListEditModule] = None
+    # devin_path 真值（输入框禁用态只放 elide 展示，读写一律走本 member）
+    self._devin_path: str = ''
 
     self.init_ui()
     self.add_events()
@@ -166,7 +170,8 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.agentDispatchCheckBox.setEnabled(capture_watch is True)
     # devin_path 环境键回填（dict 域；非 str/缺失回落空串 = 自动探测）
     devin_path = agent_dispatch.get('devin_path', '') if isinstance(agent_dispatch, dict) else ''
-    self.devinPathLineEdit.setText(devin_path if isinstance(devin_path, str) else '')
+    self._devin_path = devin_path if isinstance(devin_path, str) else ''
+    self._refresh_devin_path_display()
     # 禁态原因 hint：投递受监控订阅门控（禁用控件不出 tooltip，原因常驻明示；显隐联动见 add_events）
     self._dispatch_hint = QLabel('※ 投递到 agent 需先开启监控规则触发', self)
     self._dispatch_hint.setObjectName('dispatchHintLabel')
@@ -214,6 +219,7 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     # 禁态 hint 随监控开关同步显隐（toggled(bool) 与 setHidden(bool) 签名匹配直连）
     self.captureWatchCheckBox.toggled.connect(self._dispatch_hint.setHidden)
     self.devinPathPickButton.clicked.connect(self.pick_devin_path)
+    self.devinPathClearButton.clicked.connect(self.clear_devin_path)
 
   # 打开「监控与投递配置」webview 弹窗（capture.db 三实体管理；watch 关也可预配置）
   # 宿主锚定主窗口而非本弹窗：webview 视图活到退出经 _on_cleanup_done 有序拆解；
@@ -254,7 +260,8 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
       msg_error(self, '抓包配置', '录制与监控至少启用一项！')
       return
     # devin_path 软检：非空且文件不存在提示但仍写库（装配时回落自动探测）
-    devin_path = self.devinPathLineEdit.text().strip()
+    # 真值读 member——输入框禁用态只放 elide 展示，text() 可能是省略形态
+    devin_path = self._devin_path.strip()
     if devin_path and not os.path.isfile(devin_path):
       msg_info(self, '抓包配置', 'devin 路径指向的文件不存在，仍会保存；装配时将回落自动探测。')
     self.mitmproxy_config_manager.set(
@@ -297,13 +304,31 @@ class MitmproxyConfigDialog(QDialog, Ui_Dialog):
     self.mitmproxy_config_manager.set(key='agent_dispatch', value=agent_dispatch)
     self.close()
 
-  # devin 可执行文件选择：QFileDialog 回填输入框（非空校验交给 confirm 软检）
+  # devin 可执行文件选择：QFileDialog 回填 member + 省略态刷新（输入框禁用不可手改）
   def pick_devin_path(self) -> None:
     path, _selected = QFileDialog.getOpenFileName(
-      self, '选择 devin 可执行文件', self.devinPathLineEdit.text().strip(),
-      'Executable (*.exe)')
+      self, '选择 devin 可执行文件', self._devin_path, 'Executable (*.exe)')
     if path:
-      self.devinPathLineEdit.setText(path)
+      self._devin_path = path
+      self._refresh_devin_path_display()
+
+  # 清空回自动探测（空 = env 键缺省；只读输入的唯一回退通道）
+  def clear_devin_path(self) -> None:
+    self._devin_path = ''
+    self._refresh_devin_path_display()
+
+  # devin_path 展示刷新：禁用态 QLineEdit 无原生 elide，用 fontMetrics 末尾省略
+  # （主面板 serverWorkDirLineEdit 同款；真值存 _devin_path，输入框只放展示态）
+  def _refresh_devin_path_display(self) -> None:
+    edit = self.devinPathLineEdit
+    if not self._devin_path:
+      edit.setText('')
+      edit.setToolTip('未配置：自动探测（PATH → 常见安装位）')
+      return
+    elided = edit.fontMetrics().elidedText(self._devin_path, Qt.ElideRight, max(0, edit.width() - 24))
+    edit.setText(elided)
+    # tooltip 手动 <br> 换行：富文本 tooltip 配合 app 级样式，长路径不再单行撑出屏
+    edit.setToolTip('<br>'.join(textwrap.wrap(html.escape(self._devin_path), 56)))
 
   # 重置托管浏览器数据：勾选弹窗选 kind 逐删；文件锁报错并入占用提示
   def reset_managed_browser(self) -> None:

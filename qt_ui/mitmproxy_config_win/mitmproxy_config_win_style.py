@@ -4,7 +4,8 @@ from qt_ui.common_style import CHECK_BOX, COMBO_BOX, DIALOG_BASE, LINE_EDIT, SPI
 
 window = (
   DIALOG_BASE + button_group(
-    '#confirmPushButton', '#resetManagedBrowserButton', '#devinPathPickButton')
+    '#confirmPushButton', '#resetManagedBrowserButton',
+    '#devinPathPickButton', '#devinPathClearButton')
   + SPIN_BOX + CHECK_BOX + COMBO_BOX + LINE_EDIT
   + qss('''
   #dispatchHintLabel{
