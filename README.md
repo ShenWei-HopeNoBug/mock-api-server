@@ -73,6 +73,7 @@ uv run python main.py
 | `docs/` | 项目文档总目录（plans / rules / reference / reports，地图见 `docs/README.md`） |
 | `resources/` | mitmproxy CA 证书压缩包等静态资源 |
 | `tools/` | 杂项工具脚本（ico 转换等） |
+| `explore/` | 探索性代码与验证脚本存档区：可行性 spike、协议探针等（如 `explore/devin/`），手动执行不进 CI；结论落 `FINDINGS.md`，运行产物（transcripts 等）不入库 |
 | `server/` | 默认工作目录（`config/` JSON 配置、`data/mock.db`、`static/`、`download/`、`output/`），运行时生成不入库 |
 | `system/` `logs/` | 运行时数据：历史配置与滚动日志，不入库 |
 

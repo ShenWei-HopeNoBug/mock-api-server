@@ -29,6 +29,7 @@ uv run python build.py     # PyInstaller 打包（产出带/不带黑窗两个 e
 - `docs/reference/QT_BRIDGE.md` —— Qt Bridge 桥接协议分层说明
 - `docs/reports/PROJECT_REVIEW_REPORT.md` —— 项目评审与复查记录（问题台账）
 - `CHANGELOG.md` —— 版本变更记录
+- `explore/` —— 探索性代码与验证脚本存档区（spike/协议探针，手动执行不进 CI；结论落 `FINDINGS.md`，运行产物不入库）
 
 ## 红线
 

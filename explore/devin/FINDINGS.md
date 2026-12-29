@@ -107,6 +107,49 @@ probe_mcp 需 mock MCP 服务在跑：`uv run python -c "from module.mcp_server 
 - `-r` 寻址与 workdir 无关 → sink 的 `workdir` 字段语义纯化：它只是 **agent 作业目录**
   （`session/new` 的 cwd），不承担寻址职责。
 
+## 执行体对比：`devin_cli` vs `acp`（借用 vs 专属管道）
+
+本质区别一句话：**`devin_cli` 是「每次注入 spawn 一个用完即走的进程」，
+`acp` 是「常驻协议进程里养着一组已加载会话」**——其余差异都是这个根的展开。
+
+| 维度 | `devin_cli`（`-r <sid> -p <msg>`） | `acp`（stdio JSON-RPC） |
+|---|---|---|
+| 进程模型 | 每事件一次 spawn，回合结束进程退出 | 常驻进程（in-process 随宿主生死 / daemon 独立驻留） |
+| 锁持有形态 | **瞬时**：仅进程存活期持锁，退出 ≤10s 释 | **驻留**：会话一旦 `load` 进 loaded-set 持到进程死；`close` 不放锁 |
+| 寻址 | `-r` 按 id 全局寻址（不绑 cwd） | `session/load` 按 id attach（外部建的也能领养）→ `prompt` 走 loaded-set |
+| 消息形态 | 文本进/文本出；锁拒靠 `session_locked` 字符串 | 结构化 JSON-RPC；流式 `session/update`；错误码精确（-32015 锁拒/-32016 未加载/-32000 进程死） |
+| 回合控制 | 无中途干预，只能杀进程 | `session/cancel` 2.5s 生效；随时可再注入 |
+| 生命周期 | 隐式建（`-p`）+ list/rm | `new`/`load`/`cancel`/`delete` 全协议内 |
+| 大 payload | argv 长度受限（`--prompt-file` 兜底） | stdin 无上限，1MB 实测 10s |
+| 进程死亡 | 单回合失败，下次重 spawn | 在途请求 0s `-32000` 全灭；持锁 ≤10s 秒释，重启即恢复 |
+| 成本 | 每次 spawn 固定开销 + 一回合 | init 一次性 + 一回合——回合成本相同 |
+
+锁窗口对比（同一套锁协议，暴露窗口完全不同）：
+
+```
+devin_cli：暴露窗口 = 不注入的全部时间（≈永久）
+          用户随时点开 → 下次注入吃 ~10min 死窗（当前驻留重试在扛的债）
+acp：     暴露窗口 = sink 未持有期间（启动间隙/重启，秒~分钟级）
+          持锁期间用户点开 → 撞 "already open" 被挡 → 接近免疫
+```
+
+代价翻过来读：`devin_cli` 回合间隙用户会话是自由的；`acp` 持有期间该会话对
+Desktop 是「装修中」——所以 acp 必须配**专用会话**（锁死自家资产无所谓），
+借用户会话时只能玩「spawn-注入-即杀」瞬时形态，那就退回 `devin_cli` 同构了。
+
+三条投递语义收敛：
+
+| 语义 | 通道 | 锁表现 |
+|---|---|---|
+| push 到**专用会话**（可靠投递主路） | acp 常驻持有 | 免疫 Desktop；间隙被点开走 -32015 退避 |
+| pull 自**用户会话**（语境消费） | MCP `list_capture_events`（用户会话本就挂 mock MCP，Q6 实证） | 零锁——根本没有注入 |
+| push 进**用户会话**（叙事/借用） | `devin_cli -r -p` | 天生带锁伤（目标就是用户会点开的会话），只能 best-effort |
+
+**常见误判修正**：「`devin_cli` 保留注入用户会话的能力」不准确——ACP 也能注入
+（S4c 实证）；「围观 sink 干活」在常驻持有时也不成立（用户打不开我方会话，
+只能 sink 退出后回看 transcript）。`devin_cli` 的真实留存理由：**更薄**（无
+常驻进程）+ 向后兼容 + 瞬时持有不霸占用户资产。
+
 ## 未验证条目（升级 devin 或立项前需补）
 
 | 项 | 现状 | 影响 |
@@ -122,8 +165,12 @@ probe_mcp 需 mock MCP 服务在跑：`uv run python -c "from module.mcp_server 
 
 ## 对 sink 立项的输入结论
 
+- 三路并存而非换代：`acp_devin`（专用会话常驻持有，主路）/ `devin_cli`（借用户会话，
+  best-effort 叙事模式，保留不删）/ `list_capture_events` MCP（用户主动拉，无锁）。
 - `acp` 执行体：常驻 in-process ACP client（不必 daemon）+ 专用会话池
-  （`fresh`=每事件 `session/new`；`pinned`=首事件建会话 + `session/load` 复用）+ `devin rm` GC 轮换。
+  （`fresh`=每事件 `session/new`；`pinned`=首事件建会话 + `session/load` 复用）+ `session/delete` GC 轮换。
+- 锁错误面：`-32015` = 会话被占（退避 ~10min 节奏）；`-32016` = 未 load（先 `session/load`）；
+  `-32000` = 进程死（重建 client 即恢复，锁随死即释）。
 - sink 数据结构：fresh 模式下 `session_id` 退化为内部缓存值（不该让用户填），`workdir` 是一等锚点。
 - 「叫醒+抓手」：无需等 sink 换代——只要 mock MCP 在跑 + 全局 `mcp_config.json` 有配置，
-  被 `-r -p` 戳醒的 agent 已经能调工具。
+  被唤醒的 agent（无论哪条通道）已经能调工具。
