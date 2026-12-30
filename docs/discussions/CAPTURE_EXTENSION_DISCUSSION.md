@@ -131,6 +131,32 @@ record 录制是 wire 层被动消费者——与 watch 并行、agent 无感知
 - **轮级 digest 预聚合**：各规则计数/状态分布/新见接口随 end 事件下发，agent 拿满配材料；
 - **「本轮报告」视图**：`report.md` 由 agent 写，工具 UI 只展示（不写解读不越界）——抓包→工件→报告→界面闭环，无需打开 devin 会话。
 
+### 7.4 DOM 数据源（自研监测扩展）
+
+管线侧抓「线上说了什么」，DOM 侧抓「页面最终呈现什么」——**第二数据源**。wire 侧结构性失明的场景正是它的主场：
+
+- **加密/混淆 API 响应**：反爬站响应体是密文、前端 JS 解密渲染——wire 抓密文，DOM 见明文（「不破解密文，等解密结果」，DOM scraping 标准手法）；
+- **无 API 调用的数据**：SSR 首屏内嵌、`__NEXT_DATA__` 类内联 JSON、客户端计算结果——wire 上根本不存在；
+- **WS/SSE 驱动更新**：不走 request 事件形状的数据，渲染结果在 DOM 可见；
+- 由此开出第三条采集流派：**读屏式**（与重放式、驱动式并列）——不猜接口不管加密，直读渲染结果。
+
+**粒度四档**（全量 outerHTML 是消防水管，必须选档）：
+
+| 粒度 | 机制 | 适用 |
+|---|---|---|
+| 变更日志 | MutationObserver →「@t 某容器新增 N 节点」 | 粗粒度持续，便宜 |
+| 标记触发 | 打标记时 DOM 快照 | 与批注机制天然挂钩 |
+| 按需拉取 | agent/工具指令 → 返回选择器内容 | agent 消费主力 |
+| 区域订阅 | watch 容器选择器，变化即记录 | 定点观测（.toast-error 类）|
+
+**事件源会师**：DOM 事件入同一事件流即第三种源——可进一步给规则加 `dom_change` 触发类型，「页面出现 X 节点时派发」成为合法 watch 规则；网络事实源 + 渲染事实源共用时间轴/总线/sink。
+
+**落地成本低**：`build_launch_cmd` 加 `--load-extension=<dir>` 侧载自研扩展到托管 profile（与 CDP flag 同构的一行成本）；扩展经 `host_permissions` POST 遥测到本机 Flask 端口即回流事件流；MV3 content script（观测）+ service worker（上报）标准配方。**driver-agnostic**：人开/agent 开都有埋点（playwright `addInitScript` 只在 agent 开车时存在）。
+
+**快照格式**参考 playwright-mcp 的 aria snapshot（YAML 可访问性树，比 raw outerHTML 小一量级且 agent 友好），不存原始 HTML。
+
+**红线**：扩展是传感器不是助手——职责到「观测上报」为止，给人的交互顶多一个「打标记」按钮，不长成侧边栏/对话窗产品。
+
 ## 8. 边界与红线
 
 - **供给层止步**：衍生用例共享机制，但不加工具侧编排——重放、调度、多 agent 协调、结果校验环均为 non-goals；
