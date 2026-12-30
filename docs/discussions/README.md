@@ -12,6 +12,7 @@
 | [GUI_STACK_DESKTOP_PET_DISCUSSION](GUI_STACK_DESKTOP_PET_DISCUSSION.md) | 桌宠模式可行性评估与主流桌面 GUI 技术栈横评讨论记录 |
 | [CAPTURE_PROXY_AND_AGENT_HOOK_DISCUSSION](CAPTURE_PROXY_AND_AGENT_HOOK_DISCUSSION.md) | 抓包系统演进方向讨论：代理入口全景对比、Agent 数据交换机制、事件源架构与合成 webhook 触发器 |
 | [AGENT_INTEGRATION_DISCUSSION](AGENT_INTEGRATION_DISCUSSION.md) | agent 集成形态讨论：会话锁约束下的文件优先范式、file sink 快照层、CDP 共享浏览器与测试编排联动 |
+| [CAPTURE_EXTENSION_DISCUSSION](CAPTURE_EXTENSION_DISCUSSION.md) | 抓包功能衍生用例讨论：API 侦察/内容资产抓包/驱动式采集/录制副产品，及生命周期触发器与批注机制提案 |
 
 ## 命名
 

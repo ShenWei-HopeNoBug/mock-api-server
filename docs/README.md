@@ -47,6 +47,7 @@ SCREAMING_SNAKE_CASE + `_DISCUSSION` 后缀命名。索引与约定见 [discussi
 | [PRODUCT_DIRECTION_DISCUSSION](discussions/PRODUCT_DIRECTION_DISCUSSION.md) | 产品定位、业界方案对比与迭代方向讨论记录 |
 | [TEST_GROUP_DESIGN_DISCUSSION](discussions/TEST_GROUP_DESIGN_DISCUSSION.md) | 测试组（测试任务）概念与 Playwright 编排方案讨论记录 |
 | [AGENT_INTEGRATION_DISCUSSION](discussions/AGENT_INTEGRATION_DISCUSSION.md) | agent 集成形态讨论：文件优先范式、file sink、CDP 共享浏览器、与测试编排的联动 |
+| [CAPTURE_EXTENSION_DISCUSSION](discussions/CAPTURE_EXTENSION_DISCUSSION.md) | 抓包衍生用例讨论：API 侦察、内容资产抓包、驱动式采集、生命周期触发器与批注机制 |
 
 ## 归置约定
 

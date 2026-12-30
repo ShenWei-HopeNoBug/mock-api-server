@@ -151,6 +151,7 @@ watch 事件投递层（devin_cli / devin_acp 两种 sink）当前形态：命�
 
 - [TEST_GROUP_DESIGN_DISCUSSION](TEST_GROUP_DESIGN_DISCUSSION.md) —— 测试组编排方案（本讨论的下游消费方）
 - [CAPTURE_PROXY_AND_AGENT_HOOK_DISCUSSION](CAPTURE_PROXY_AND_AGENT_HOOK_DISCUSSION.md) —— 抓包与 agent 挂载点前身讨论
+- [CAPTURE_EXTENSION_DISCUSSION](CAPTURE_EXTENSION_DISCUSSION.md) —— 抓包衍生用例与生命周期触发器/批注机制提案（本稿范式的外延应用）
 - `docs/plans/v0_1_7/capture/capture-agent-acp-round-session-changes.md` —— 轮次级会话语义（已实施 d912ed6）
 - `explore/devin/FINDINGS.md` —— devin CLI/ACP 能力基线（锁语义、MCP 免配置接入等实证依据）
 
