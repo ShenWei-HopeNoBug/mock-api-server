@@ -181,21 +181,6 @@ class TestBuildAcpSink:
 
 
 class TestAcpDispatcherWiring:
-  def test_on_session_created_hook_injected(self, tmp_work_dir):
-    seen = []
-    dispatcher = create_agent_dispatcher(
-      [_rule(sinks=['a'])], {'a': _acp_config(tmp_work_dir)},
-      enabled=True, devin_path=DEVIN_PATH,
-      on_session_created=lambda code, sid: seen.append((code, sid)))
-    try:
-      assert dispatcher is not None
-      sink = dispatcher._sinks['a']
-      sink._on_session_created('a', 'sid-9')
-      assert seen == [('a', 'sid-9')]
-    finally:
-      if dispatcher is not None:
-        dispatcher.stop()
-
   def test_mixed_cli_and_acp_sinks_build(self, tmp_work_dir):
     sinks = {'cli': _sink_config(tmp_work_dir), 'acp': _acp_config(tmp_work_dir)}
     dispatcher = create_agent_dispatcher(

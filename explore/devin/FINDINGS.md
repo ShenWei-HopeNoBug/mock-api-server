@@ -169,6 +169,9 @@ Desktop 是「装修中」——所以 acp 必须配**专用会话**（锁死自
   best-effort 叙事模式，保留不删）/ `list_capture_events` MCP（用户主动拉，无锁）。
 - `acp` 执行体：常驻 in-process ACP client（不必 daemon）+ 专用会话池
   （`fresh`=每事件 `session/new`；`pinned`=首事件建会话 + `session/load` 复用）+ `session/delete` GC 轮换。
+  实施注（2026-12-30）：pinned 复用边界收窄为「抓包轮次」——自建会话仅内存持有本轮、
+  跨轮必新，`session_id` 回写领养机制已拆除；详见
+  `docs/plans/v0_1_7/capture/capture-agent-acp-round-session-changes.md`。
 - 锁错误面：`-32015` = 会话被占（退避 ~10min 节奏）；`-32016` = 未 load（先 `session/load`）；
   `-32000` = 进程死（重建 client 即恢复，锁随死即释）。
 - sink 数据结构：fresh 模式下 `session_id` 退化为内部缓存值（不该让用户填），`workdir` 是一等锚点。

@@ -499,16 +499,6 @@ def test_acp_sink_validate_matrix(capture_db):
   assert validate_agent_sink('e', _acp_sink()) is None
 
 
-def test_update_sink_session_id(capture_db):
-  capture_db.upsert_sink('acp_inbox', _acp_sink())
-  assert capture_db.update_sink_session_id('acp_inbox', 'sid-9')['status_code'] == BIZ_SUCCESS
-  assert capture_db.get_sink('acp_inbox')['session_id'] == 'sid-9'
-  # 不存在 / 非 acp 类型行：rowcount=0 → DATA_NOT_FOUND
-  assert capture_db.update_sink_session_id('ghost', 'x')['status_code'] == BIZ_DATA_NOT_FOUND
-  capture_db.upsert_sink('cli_inbox', _sink())
-  assert capture_db.update_sink_session_id('cli_inbox', 'x')['status_code'] == BIZ_DATA_NOT_FOUND
-
-
 def test_acp_sink_delete_cascades(capture_db):
   capture_db.upsert_sink('acp_inbox', _acp_sink())
   assert capture_db.delete_sink('acp_inbox')['status_code'] == BIZ_SUCCESS

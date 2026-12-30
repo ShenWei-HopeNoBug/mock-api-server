@@ -708,9 +708,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       # devin_path 为全局环境键（agent_dispatch.devin_path），装配层一次解析注入
       self._agent_dispatcher = create_agent_dispatcher(
         capture_rules, sinks, is_agent_dispatch_enabled(self.work_dir),
-        devin_path=get_agent_dispatch_env(self.work_dir).get('devin_path', ''),
-        # devin_acp 自建会话回写：缓存连接的 DAO 单列写（BaseSQLiteDB 线程锁，worker 线程直调安全）
-        on_session_created=CaptureDBCache.get(self.work_dir).update_sink_session_id)
+        devin_path=get_agent_dispatch_env(self.work_dir).get('devin_path', ''))
 
     # 网络监听端口检查
     if is_local_port_occupied(self.catch_server_port):

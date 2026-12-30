@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS agent_sink_devin_cli (
 -- devin_acp sink 类型参数表：常驻 devin acp 进程 + pinned 专用会话
 CREATE TABLE IF NOT EXISTS agent_sink_devin_acp (
   code           TEXT PRIMARY KEY REFERENCES agent_sink(code) ON DELETE CASCADE ON UPDATE CASCADE,
-  session_id     TEXT NOT NULL DEFAULT '',     -- pinned 会话 id；空 = 首事件 session/new 自建（成功后回写本列领养）
+  session_id     TEXT NOT NULL DEFAULT '',     -- 目标会话 id；空 = 每抓包轮次 session/new 自建（仅内存），非空 = 每轮 session/load 领养
   workdir        TEXT NOT NULL DEFAULT '',     -- spawn cwd = session/new·load 的 cwd = agent 作业目录
   retry_seconds  REAL NOT NULL DEFAULT 60,     -- -32015 驻留退避（节奏比 CLI 积极）
   queue_cap      INTEGER NOT NULL DEFAULT 50,

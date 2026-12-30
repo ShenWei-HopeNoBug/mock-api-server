@@ -112,11 +112,11 @@ def _methods(fake) -> list:
   return [m for m, _ in fake.requests]
 
 
-def _make_sink(factory, session_id='', on_created=None, **kw) -> DevinAcpSink:
+def _make_sink(factory, session_id='', **kw) -> DevinAcpSink:
   # devin_path 指向本测试文件即视为探测成功，不触真 devin
   return DevinAcpSink(
     code='acp_sink', session_id=session_id, workdir='.', devin_path=__file__,
-    acp_factory=factory, on_session_created=on_created, **kw)
+    acp_factory=factory, **kw)
 
 
 def _wait_for(predicate, timeout=5.0) -> bool:
@@ -129,28 +129,22 @@ def _wait_for(predicate, timeout=5.0) -> bool:
 
 
 class TestDevinAcpSinkSessionSetup:
-  def test_empty_session_id_creates_and_writes_back(self):
+  def test_empty_session_id_creates_round_session_in_memory(self):
     fake = _FakeAcp()
     factory = _FakeAcpFactory([fake])
-    created = []
-    sink = _make_sink(factory, on_created=lambda code, sid: created.append((code, sid)))
+    sink = _make_sink(factory)
     sink._deliver('msg')
     assert _methods(fake) == ['__start__', 'initialize', 'session/new', 'session/prompt']
+    # 自建会话仅内存持有本轮：self.session_id 置位（respawn/cancel/describe 用），不外写
     assert sink.session_id == 'acp-new-sid'
-    # 回写钩一次：code + 新 sessionId
-    assert created == [('acp_sink', 'acp-new-sid')]
     new_params = dict(fake.requests)['session/new']
     assert new_params['cwd'] == '.' and new_params['mcpServers'] == []
 
-  def test_adopted_session_loads_without_write_back(self):
+  def test_adopted_session_loads_without_new(self):
     fake = _FakeAcp()
-    created = []
-    sink = _make_sink(
-      _FakeAcpFactory([fake]), session_id='exist-sid',
-      on_created=lambda code, sid: created.append((code, sid)))
+    sink = _make_sink(_FakeAcpFactory([fake]), session_id='exist-sid')
     sink._deliver('msg')
     assert _methods(fake) == ['__start__', 'initialize', 'session/load', 'session/prompt']
-    assert created == []
     load_params = dict(fake.requests)['session/load']
     assert load_params['sessionId'] == 'exist-sid' and load_params['cwd'] == '.'
 

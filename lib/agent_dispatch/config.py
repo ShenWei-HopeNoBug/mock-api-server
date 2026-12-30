@@ -5,7 +5,7 @@
 # 本文件不触存储，只做装配。总闸 agent_dispatch 由调用方读取传入。
 import os
 import shutil
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from app_types.agent_dispatch_types import AgentSinkConfig
 from app_types.mitmproxy_types import CaptureRule
@@ -25,9 +25,6 @@ DEFAULT_PROMPT_TIMEOUT = 300.0
 DEFAULT_QUEUE_CAP = 50
 # devin 系执行体类型：共用同一 devin.exe 二进制（devin -r / devin acp 两子命令）
 DEVIN_SINK_TYPES = ('devin_cli', 'devin_acp')
-
-# devin_acp 自建会话回写钩签名：(sink_code, session_id) → 任意（装配层注入 DAO 写）
-OnSessionCreated = Callable[[str, str], Any]
 
 
 # devin.exe 自动探测候选：devin_path 空 / PATH 未装时的兜底（Windsurf 捆绑位）
@@ -64,13 +61,11 @@ def resolve_devin_path(configured: str, code: str = '') -> Tuple[Optional[str], 
 # 装配 watch 事件 agent 投递器：总闸关 / 无规则引用 / 无可用 sink → None（基建不进场）
 # devin_path 为全局环境键（mitmproxy_config.json agent_dispatch.devin_path），
 # 装配入口一次解析注入全部 devin 系 sink；探测失败 = devin-* 全体跳过。
-# on_session_created：devin_acp 自建会话 id 回写钩（装配层注入 DAO 单列写）。
 def create_agent_dispatcher(
     rules: List[CaptureRule],
     sinks: Dict[str, AgentSinkConfig],
     enabled: bool,
     devin_path: str = '',
-    on_session_created: Optional[OnSessionCreated] = None,
 ) -> Optional[AgentDispatcher]:
   if not enabled:
     return None
@@ -91,7 +86,7 @@ def create_agent_dispatcher(
       continue
     if not config.get('enabled', True):
       continue  # 停用的 sink 按用户意图静默跳过（非异常）
-    sink = _build_sink(code, config, devin_resolved, on_session_created)
+    sink = _build_sink(code, config, devin_resolved)
     if sink is not None:
       built[code] = sink
   if not built:
@@ -124,13 +119,12 @@ def _build_sink(
     code: str,
     config: AgentSinkConfig,
     devin_path: Optional[str],
-    on_session_created: Optional[OnSessionCreated] = None,
 ) -> Optional[BaseAgentSink]:
   sink_type = config.get('type')
   if sink_type == 'devin_cli':
     return _build_devin_cli(code, config, devin_path)
   if sink_type == 'devin_acp':
-    return _build_devin_acp(code, config, devin_path, on_session_created)
+    return _build_devin_acp(code, config, devin_path)
   APP_LOGGER.warning('agent sink {} 类型不支持（{}），跳过'.format(code, sink_type))
   return None
 
@@ -161,12 +155,11 @@ def _build_devin_cli(
   )
 
 
-# devin_acp sink 装配：session_id 可空（空 = 首事件自建专用会话并回写）；workdir 必填
+# devin_acp sink 装配：session_id 可空（空 = 每轮自建仅内存；非空 = 用户钉住领养）；workdir 必填
 def _build_devin_acp(
     code: str,
     config: AgentSinkConfig,
     devin_path: Optional[str],
-    on_session_created: Optional[OnSessionCreated],
 ) -> Optional[DevinAcpSink]:
   if devin_path is None:
     return None
@@ -187,7 +180,6 @@ def _build_devin_acp(
     retry_seconds=_opt_positive(config, 'retry_seconds', DEFAULT_ACP_RETRY_SECONDS, code),
     queue_cap=int(_opt_positive(config, 'queue_cap', DEFAULT_QUEUE_CAP, code)),
     prompt_timeout=_opt_positive(config, 'prompt_timeout', DEFAULT_PROMPT_TIMEOUT, code),
-    on_session_created=on_session_created,
   )
 
 

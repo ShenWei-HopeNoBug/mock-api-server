@@ -97,7 +97,7 @@ respawn 走 `_ensure_ready` 的 `session/load` 分支领养**本轮同会话**�
 
 | 日期 | commit | 内容 |
 |---|---|---|
-| - | - | - |
+| 2026-12-30 | 待提交 | `devin_acp.py` 拆 `on_session_created` 钩与回写块；`config.py` 删 `OnSessionCreated` 别名与三处透传；`app.py` 去注入实参；`capture_db.py` 删 `update_sink_session_id`；`agent_dispatch_types`/`v1.sql` 注释语义同步；测试 3 文件同步（`pytest` 全绿、`ruff` 归零）；`CHANGELOG.md`/`FINDINGS.md` 补记 |
 
 ## 7. 方案修正
 

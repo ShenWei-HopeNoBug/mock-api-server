@@ -136,7 +136,7 @@ def validate_agent_sink(code: str, config: AgentSinkConfig) -> Optional[str]:
     if not config.get('session_id') or not isinstance(config.get('session_id'), str):
       return 'devin_cli sink 缺 session_id（目标会话须 Desktop 亲生）'
   elif sink_type == 'devin_acp':
-    # session_id 可空：空 = 首事件自建专用会话；非空 = 领养既有会话
+    # session_id 可空：空 = 每抓包轮次自建（仅内存）；非空 = 用户钉住每轮领养
     session_id = config.get('session_id', '')
     if not isinstance(session_id, str):
       return f'session_id 非法（{session_id}），须为字符串（空=自建）'
@@ -630,19 +630,6 @@ class CaptureDB(BaseSQLiteDB):
       return _fail(BIZ_CONSTRAINT_VIOLATION, f'引用完整性校验失败: {e}')
     except Exception as e:
       return _fail(BIZ_DB_ERROR, f'数据库操作失败: {e}')
-
-  # devin_acp sink 自建会话 id 回写：首事件 session/new 成功后单列领养锚定
-  # （子表无时间戳列——参数表与 agent_sink_devin_cli 同构，时间戳语义在父表）
-  @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '回写失败'))
-  def update_sink_session_id(self, code: str, session_id: str) -> OperationResult:
-    try:
-      cur = self._conn.execute(
-        'UPDATE agent_sink_devin_acp SET session_id=? WHERE code=?', (session_id, code))
-      if cur.rowcount == 0:
-        return _fail(BIZ_DATA_NOT_FOUND, f'devin_acp sink 不存在: {code}')
-      return _ok()
-    except Exception as e:
-      return _fail(BIZ_DB_ERROR, f'session_id 回写失败: {e}')
 
   @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '删除失败'))
   def delete_sink(self, code: str) -> OperationResult:

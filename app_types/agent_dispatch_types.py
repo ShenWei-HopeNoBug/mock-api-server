@@ -28,7 +28,7 @@ class DevinAcpSinkConfig(TypedDict, total=False):
   """
   type: str  # 执行体类型 'devin_acp'
   enabled: bool  # 同 devin_cli
-  session_id: str  # pinned 会话 id；空 = 首事件 session/new 自建（成功后回写本键领养）
+  session_id: str  # 目标会话 id；空 = 每抓包轮次 session/new 自建（仅内存），非空 = 每轮 session/load 领养
   workdir: str  # spawn cwd = session/new·load 的 cwd = agent 作业目录
   retry_seconds: Union[int, float]  # -32015 驻留退避重试间隔（秒），默认 60
   queue_cap: int  # 驻留队列上限（条），默认 50

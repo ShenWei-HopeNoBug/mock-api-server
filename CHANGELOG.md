@@ -19,6 +19,7 @@
 
 ### Changed
 
+- `devin_acp` sink 会话语义收窄为「轮次级」：`session_id` 空值由「首事件 `session/new` 自建并回写 DB 永久领养」改为「每抓包轮次自建、仅内存持有」——一轮抓包对应一个 devin 会话（任务边界），跨轮必新；`session_id` 非空仍每轮 `session/load` 领养（手动配置的钉住逃生口不变）；拆除 `on_session_created` 回写钩链路与 DAO `update_sink_session_id`。注意已回写过 session_id 的存量库会按「钉住」语义领养，切新语义需手动清列
 - watch 规则/agent sink 配置外置为 per-workdir `capture.db`（`data/capture.db`，五表：`capture_rule`/`rule_sink`/`agent_sink`/`agent_sink_devin_cli`/`capture_event_type` 事件类型词表严格注册）；`BUILTIN_WATCH_RULES`/`BUILTIN_AGENT_SINKS`/`AGENT_DISPATCH_ENABLED` 常量删除，规则快照由主进程读库经 `share_dict` 下传子进程（子进程零 DB 接触）；新增 `agent_dispatch` 投递总闸（默认关，抓包配置弹窗复选框）；watch 事件 `params`/`resp_excerpt` 进载荷前敏感键脱敏（`***`）；watch 事件 queue 加上限 1000、`response_status` 谓词收窄 `int|int[]`（`'Nxx'` 形态下线）；`schema/` 包按库分目录（`schema/mock`/`schema/capture`）
 - `.gitignore` 收窄 `/appServer/*` 为仅忽略 `static/web`、`static/web-v3` 产物目录：`static/docs/mcp/` agent 文档源转正入库
 - `.gitignore` 重写：移除 JS 模板残留，补齐 `.venv`、`*.pyc`、`.ruff_cache`、`.pytest_cache`、`mockServer.*.spec` 等 Python 产物忽略项

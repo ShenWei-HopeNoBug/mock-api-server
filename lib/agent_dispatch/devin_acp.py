@@ -4,8 +4,8 @@
 # 投递语义（explore/devin/FINDINGS.md，基线 devin 3000.17.27）：
 # - 常驻 `devin acp` stdio 进程 + 进程内 loaded-set：会话 load 后持锁到进程死，
 #   Desktop 点开撞 "already open" 被挡——push 专用会话的可靠投递主路；
-# - session_id 空 = 首事件 session/new 自建专用会话（成功后 on_session_created
-#   回写 DB，下次启动直接 load 领养）；非空 = session/load 领养既有会话；
+# - session_id 空 = 每抓包轮次首事件 session/new 自建专用会话（仅内存持有本轮，
+#   跨轮必新——一抓包轮次一件任务）；非空 = 用户钉住，每轮 session/load 领养；
 # - 错误面：-32015 锁占 → LockedError 驻留退避；-32016 未加载 → load 补偿重试；
 #   -32000/管道死 → 重建 acp 重试；prompt 超时 → session/cancel 优雅取消。
 from typing import Any, Callable, Dict, Optional
@@ -26,8 +26,6 @@ from lib.logger_lib import APP_LOGGER
 
 # acp 进程工厂签名：(devin_path, workdir) → AcpProcess；测试注入假实现
 AcpFactory = Callable[[str, str], Any]
-# 自建会话回写钩：(sink_code, session_id) → 任意（失败只 warn，不阻塞投递）
-OnSessionCreated = Callable[[str, str], Any]
 
 
 # 默认工厂：无 transcript（探针期排查参数保留在 AcpProcess 构造签名上）
@@ -36,7 +34,7 @@ def _default_acp_factory(devin_path: str, workdir: str) -> AcpProcess:
 
 
 class DevinAcpSink(BaseAgentSink):
-  """常驻 devin acp 进程 + pinned 专用会话：可靠投递主路（免疫 Desktop 抢锁）"""
+  """常驻 devin acp 进程 + 轮次级专用会话：可靠投递主路（免疫 Desktop 抢锁）"""
 
   def __init__(
       self,
@@ -48,7 +46,6 @@ class DevinAcpSink(BaseAgentSink):
       queue_cap: int = 50,
       prompt_timeout: float = 300.0,
       acp_factory: Optional[AcpFactory] = None,
-      on_session_created: Optional[OnSessionCreated] = None,
   ) -> None:
     super().__init__(code, retry_seconds, queue_cap)
     self.session_id = session_id
@@ -56,7 +53,6 @@ class DevinAcpSink(BaseAgentSink):
     self._devin_path = devin_path
     self._prompt_timeout = prompt_timeout
     self._acp_factory = acp_factory or _default_acp_factory
-    self._on_session_created = on_session_created
     self._acp: Optional[AcpProcess] = None
     self._collector: Optional[PromptCollector] = None
     # 会话是否已进本进程 loaded-set（respawn 后清空须重建）
@@ -154,7 +150,7 @@ class DevinAcpSink(BaseAgentSink):
       except (TimeoutError, RuntimeError) as e:
         raise DeliveryError('session/load 失败：{}'.format(e)) from e
     else:
-      # 自建专用会话：成功后回写 DB（下次启动直接 load 领养，孤儿零产生）
+      # 自建本轮专用会话：session_id 仅内存持有（跨轮必新不落 DB）
       try:
         res = acp.request('session/new', {
           'cwd': self.workdir, 'mcpServers': [],
@@ -164,12 +160,7 @@ class DevinAcpSink(BaseAgentSink):
       self.session_id = str((res or {}).get('sessionId') or '')
       if not self.session_id:
         raise DeliveryError('session/new 返回缺 sessionId')
-      APP_LOGGER.info('agent sink {} 自建专用会话 {}'.format(self.code, self.session_id))
-      if self._on_session_created is not None:
-        try:
-          self._on_session_created(self.code, self.session_id)
-        except Exception as e:
-          APP_LOGGER.warning('agent sink {} session_id 回写失败：{}'.format(self.code, e))
+      APP_LOGGER.info('agent sink {} 自建本轮专用会话 {}'.format(self.code, self.session_id))
     self._ready = True
     return acp
 
