@@ -3,14 +3,14 @@
 from typing import Dict, List, Set
 
 from app_types.mitmproxy_types import CaptureEventPayload
-from lib.agent_dispatch.devin_cli import DevinCliSink
+from lib.agent_dispatch.base_sink import BaseAgentSink
 from lib.logger_lib import APP_LOGGER
 
 
 class AgentDispatcher:
-  """按规则 sinks 名单路由事件载荷到指定 sink；渲染/spawn/重试归 sink 自治"""
+  """按规则 sinks 名单路由事件载荷到指定 sink；渲染/投递/重试归 sink 自治"""
 
-  def __init__(self, sinks: Dict[str, DevinCliSink], rule_sink_map: Dict[str, List[str]]) -> None:
+  def __init__(self, sinks: Dict[str, BaseAgentSink], rule_sink_map: Dict[str, List[str]]) -> None:
     # sink code → 执行体集
     self._sinks = sinks
     # rule_code → sink code 名单（装配期提取，仅含有 sinks 的启用规则）

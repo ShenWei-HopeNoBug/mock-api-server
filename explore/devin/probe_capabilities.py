@@ -8,9 +8,11 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
-from acp_client import AcpError, AcpProcess
 from probe_common import WORK_DIR, preamble, report, transcript_path
+
+from lib.agent_dispatch.acp_client import AcpError, AcpProcess
 
 
 def main() -> int:

@@ -196,4 +196,17 @@ acp 死/未建 → close 旧实例 + _ready=False → spawn(devin acp, cwd=workd
 
 ## 9. 实施记录
 
-（待实施回填）
+按计划 §6 全部落位（v0.1.7 分支）：
+
+- **`BaseAgentSink` 提炼**：`base_sink.py` 承载 queue/put/dropped_count/_drain_queue/start/stop/pending_count/`_run` 主循环 + `LockedError`/`DeliveryError` 契约；`DevinCliSink` 子类化（`_spawn`→`_deliver`，locked 判定/`MAX_ERROR_RETRIES` 再导出保持测试面稳定）——既有 31 用例全绿即行为零变化兜底；`stop()` 末尾调 `_teardown()` 钩
+- **`acp_client` 入库**：`explore/devin/acp_client.py` promote 至 `lib/agent_dispatch/acp_client.py`（+`ACP_ERR_*` 错误码常量、`initialize()`、`PromptCollector` 自 `probe_common` 提炼，均加 `CREATE_NO_WINDOW`）；explore 旧副本删除，9 探针 import 改指 `lib.agent_dispatch.acp_client` + sys.path 加仓根；`probe_common` 本地 `PromptCollector`/`do_initialize` 删改为 lib 复用薄封装；FINDINGS.md 索引同步
+- **schema/DAO/类型**：`agent_sink_devin_acp` 六列表落 v1.sql（session_id 可空 + prompt_timeout=300）；`SUPPORTED_SINK_TYPES` 双类型；validate 共享段（workdir/retry/queue_cap）+ per-type 分支；SELECT×3 收敛 `_SINK_COLUMNS`/`_SINK_FROM`/`_SINK_SELECT` 常量双 JOIN COALESCE；`_sink_row` acp 分支；`upsert_sink` acp 子表写；`update_sink_session_id` 单列回写；`AgentSinkConfig` 并集注解放宽到 config/app/dialog 三处
+- **`DevinAcpSink`**：`_ensure_ready` 懒建（spawn+initialize+权限自动批准+fs jail+collector → load 领养 / new 自建+回写）；`_deliver` 错误分流全矩阵（-32015 LockedError/-32016 load 补偿/-32000·RuntimeError·进程死重建重试/TimeoutError→cancel）；`_teardown` 关进程放锁
+- **装配/调用点**：`config.py` 加 `DEFAULT_ACP_RETRY_SECONDS=60`/`DEFAULT_PROMPT_TIMEOUT=300`；`_build_sink` 拆 `_build_devin_cli`/`_build_devin_acp` + `_opt_positive` 共享校验；`create_agent_dispatcher(..., on_session_created=None)` 透传；`app.py` 注入 `CaptureDBCache.get(self.work_dir).update_sink_session_id`
+- **web-v3**：`SINK_TYPE_ENUM` 加 `devin_acp`；`AgentSinkRow`/`SinkConfig` 加 `prompt_timeout`；SinkFormModal type 提示文案更新为「devin_acp 请经 DB 直插」（type select 本即 disabled，enum 不漏进表单）
+- **本地实例**：`server/data/capture.db` 开库自动建 `agent_sink_devin_acp` 表；直插停用态 `devin_acp_inbox`（enabled=0，workdir=`mock-server-workspace`）供手验
+- **验证**：`pytest` 552 全绿（新增 `test_devin_acp.py` 16 例假 ACP 行为矩阵 + `test_config.py` 装配 8 例 + `test_capture_db.py` DAO 6 例）；`ruff check` 归零；web `lint:changed`/`format:changed` 归零
+
+方案修正：实施期 `_SINK_SELECT` 拆 `_SINK_COLUMNS`/`_SINK_FROM` 两常量（page 查询需往 SELECT 列表追加 created_at/ref_count 列——单列常量会把附加列错插进 FROM 子句）；`agent_sink_devin_acp` 不带时间戳列（与 `agent_sink_devin_cli` 参数子表同构，时间戳语义在父表），`update_sink_session_id` 相应不落 `updated_at`。
+
+待办（留手验）：启动应用抓包实战——`devin_acp_inbox` 启用 + 规则绑定 → 事件投递 → `devin list` 见专用会话 → 重启抓包 `session/load` 领养验证 → Desktop 撞锁观测。

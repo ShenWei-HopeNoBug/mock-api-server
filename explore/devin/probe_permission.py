@@ -9,9 +9,11 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
-from acp_client import AcpError
 from probe_common import WORK_DIR, do_initialize, preamble, report, spawn_acp
+
+from lib.agent_dispatch.acp_client import AcpError
 
 
 def _text_prompt(text: str) -> dict:

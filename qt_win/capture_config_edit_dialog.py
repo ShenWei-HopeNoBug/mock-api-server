@@ -13,7 +13,7 @@ from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QDialog, QFileDialog, QStackedWidget, QVBoxLayout, QWidget
 
-from app_types.agent_dispatch_types import DevinCliSinkConfig
+from app_types.agent_dispatch_types import AgentSinkConfig
 from app_types.app_gui_types import AppServerRunningData
 from app_types.db_types import OperationResult
 from app_types.mitmproxy_types import (
@@ -262,7 +262,7 @@ class CaptureConfigEditDialog(QDialog):
     }
 
   def _handle_sink_upsert(self, params: Dict[str, Any]) -> OperationResult:
-    config: DevinCliSinkConfig = params.get('config') or {}
+    config: AgentSinkConfig = params.get('config') or {}
     return self._capture_db().upsert_sink(params.get('code', ''), config)
 
   def _handle_sink_delete(self, params: Dict[str, Any]) -> OperationResult:

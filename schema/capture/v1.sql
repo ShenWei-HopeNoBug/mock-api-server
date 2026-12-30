@@ -4,7 +4,7 @@
 -- 范式化判据：
 --   实体/关系/标量 → 列与子表；实体内多值参数 → JSON 数组列；
 --   实体间引用 → 关联表；枚举词表 → 注册表。
--- 传输契约（CaptureRule/DevinCliSinkConfig TypedDict）与存储契约解耦，
+-- 传输契约（CaptureRule/AgentSinkConfig TypedDict）与存储契约解耦，
 -- 行↔dict 转换与 JSON 数组编解码收敛在 lib/db/capture_db.py DAO 层。
 --
 -- 级联语义：
@@ -64,4 +64,14 @@ CREATE TABLE IF NOT EXISTS agent_sink_devin_cli (
   workdir       TEXT NOT NULL DEFAULT '',      -- spawn cwd = 会话工作目录 = agent 作业目录
   retry_seconds REAL NOT NULL DEFAULT 120,
   queue_cap     INTEGER NOT NULL DEFAULT 50
+);
+
+-- devin_acp sink 类型参数表：常驻 devin acp 进程 + pinned 专用会话
+CREATE TABLE IF NOT EXISTS agent_sink_devin_acp (
+  code           TEXT PRIMARY KEY REFERENCES agent_sink(code) ON DELETE CASCADE ON UPDATE CASCADE,
+  session_id     TEXT NOT NULL DEFAULT '',     -- pinned 会话 id；空 = 首事件 session/new 自建（成功后回写本列领养）
+  workdir        TEXT NOT NULL DEFAULT '',     -- spawn cwd = session/new·load 的 cwd = agent 作业目录
+  retry_seconds  REAL NOT NULL DEFAULT 60,     -- -32015 驻留退避（节奏比 CLI 积极）
+  queue_cap      INTEGER NOT NULL DEFAULT 50,
+  prompt_timeout REAL NOT NULL DEFAULT 300     -- 单回合超时 → session/cancel
 );

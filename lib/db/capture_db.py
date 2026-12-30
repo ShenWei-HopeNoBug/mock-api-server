@@ -4,7 +4,7 @@
 # 分层约定：
 # - 写入边界校验收敛在本层（拒写即错 > 读时跳过），规则/sink 的领域校验函数同为模块级导出，
 #   供 DAO 与未来 MCP/UI 调用方共用；读侧 json.loads 坏行 warn-skip 防手改库。
-# - 存储契约（五表范式化）与传输契约（CaptureRule/DevinCliSinkConfig TypedDict）经本层解耦，
+# - 存储契约（范式化类表继承）与传输契约（CaptureRule/AgentSinkConfig TypedDict）经本层解耦，
 #   调用方只与 dict 打交道。
 # - 本模块不反向依赖 lib.capture / lib.agent_dispatch（DAO 属存储层，只收 app_types 契约）。
 import json
@@ -12,7 +12,7 @@ import re
 import sqlite3
 from typing import Any, Dict, List, Optional
 
-from app_types.agent_dispatch_types import DevinCliSinkConfig
+from app_types.agent_dispatch_types import AgentSinkConfig
 from app_types.db_types import OperationResult
 from app_types.mitmproxy_types import (
   AgentSinkQuery,
@@ -37,7 +37,7 @@ CODE_PATTERN = re.compile(r'^[a-zA-Z][a-zA-Z0-9_.\-]*$')
 
 # 当前支持的触发源与 sink 执行体类型（未知值写时拒绝；读取侧类型未知 warn-skip 前向兼容）
 SUPPORTED_TRIGGER_SOURCES = {'capture'}
-SUPPORTED_SINK_TYPES = {'devin_cli'}
+SUPPORTED_SINK_TYPES = {'devin_cli', 'devin_acp'}
 
 _UPSERT_TIMESTAMP_SQL = "strftime('%Y-%m-%d %H:%M:%f','now','localtime')"
 
@@ -115,7 +115,7 @@ def _validate_response_status(value: Any) -> Optional[str]:
 
 
 # sink 校验：code 必填合规 + 类型判别 + 类型必填字段
-def validate_agent_sink(code: str, config: DevinCliSinkConfig) -> Optional[str]:
+def validate_agent_sink(code: str, config: AgentSinkConfig) -> Optional[str]:
   if not code or not isinstance(code, str) or not CODE_PATTERN.match(code):
     return f'sink code 非法（{code}），须字母开头由字母/数字/_/./-组成'
   if 'enabled' in config and not isinstance(config.get('enabled'), bool):
@@ -123,17 +123,26 @@ def validate_agent_sink(code: str, config: DevinCliSinkConfig) -> Optional[str]:
   sink_type = config.get('type')
   if sink_type not in SUPPORTED_SINK_TYPES:
     return f'sink type 非法（{sink_type}），当前仅支持 {sorted(SUPPORTED_SINK_TYPES)}'
+  # 共享字段：workdir 必填、retry_seconds/queue_cap 正数（两执行体同语义）
+  if not config.get('workdir') or not isinstance(config.get('workdir'), str):
+    return f'{sink_type} sink 缺 workdir（spawn cwd = agent 作业目录）'
+  retry_seconds = config.get('retry_seconds', 60)
+  if isinstance(retry_seconds, bool) or not isinstance(retry_seconds, (int, float)) or retry_seconds <= 0:
+    return f'retry_seconds 非法（{retry_seconds}），须为正数'
+  queue_cap = config.get('queue_cap', 50)
+  if isinstance(queue_cap, bool) or not isinstance(queue_cap, int) or queue_cap <= 0:
+    return f'queue_cap 非法（{queue_cap}），须为正整数'
   if sink_type == 'devin_cli':
     if not config.get('session_id') or not isinstance(config.get('session_id'), str):
       return 'devin_cli sink 缺 session_id（目标会话须 Desktop 亲生）'
-    if not config.get('workdir') or not isinstance(config.get('workdir'), str):
-      return 'devin_cli sink 缺 workdir（spawn cwd = agent 作业目录）'
-    retry_seconds = config.get('retry_seconds', 120)
-    if isinstance(retry_seconds, bool) or not isinstance(retry_seconds, (int, float)) or retry_seconds <= 0:
-      return f'retry_seconds 非法（{retry_seconds}），须为正数'
-    queue_cap = config.get('queue_cap', 50)
-    if isinstance(queue_cap, bool) or not isinstance(queue_cap, int) or queue_cap <= 0:
-      return f'queue_cap 非法（{queue_cap}），须为正整数'
+  elif sink_type == 'devin_acp':
+    # session_id 可空：空 = 首事件自建专用会话；非空 = 领养既有会话
+    session_id = config.get('session_id', '')
+    if not isinstance(session_id, str):
+      return f'session_id 非法（{session_id}），须为字符串（空=自建）'
+    prompt_timeout = config.get('prompt_timeout', 300)
+    if isinstance(prompt_timeout, bool) or not isinstance(prompt_timeout, (int, float)) or prompt_timeout <= 0:
+      return f'prompt_timeout 非法（{prompt_timeout}），须为正数'
   return None
 
 
@@ -466,15 +475,25 @@ class CaptureDB(BaseSQLiteDB):
       f'SELECT code FROM agent_sink WHERE code IN ({placeholders})', codes).fetchall()}
     return [c for c in codes if c not in existing]
 
+  # sink 类型参数双 JOIN：d(devin_cli)/a(devin_acp) 互斥命中，共享列 COALESCE
+  _SINK_COLUMNS = '''s.code, s.type, s.enabled,
+         COALESCE(d.session_id, a.session_id),
+         COALESCE(d.workdir, a.workdir),
+         COALESCE(d.retry_seconds, a.retry_seconds),
+         COALESCE(d.queue_cap, a.queue_cap),
+         a.prompt_timeout'''
+  _SINK_FROM = '''FROM agent_sink s
+         LEFT JOIN agent_sink_devin_cli d ON d.code = s.code
+         LEFT JOIN agent_sink_devin_acp a ON a.code = s.code'''
+  _SINK_SELECT = f'SELECT {_SINK_COLUMNS} {_SINK_FROM}'
+
   @_ensure_open(default={})
-  def list_sinks(self, enabled_only: bool = False) -> Dict[str, DevinCliSinkConfig]:
-    """sink 全集：code → DevinCliSinkConfig（含 enabled）；类型未知行 warn-skip 前向兼容"""
-    sql = '''SELECT s.code, s.type, s.enabled, d.session_id, d.workdir,
-                    d.retry_seconds, d.queue_cap
-             FROM agent_sink s LEFT JOIN agent_sink_devin_cli d ON d.code = s.code'''
+  def list_sinks(self, enabled_only: bool = False) -> Dict[str, AgentSinkConfig]:
+    """sink 全集：code → AgentSinkConfig（含 enabled）；类型未知行 warn-skip 前向兼容"""
+    sql = self._SINK_SELECT
     if enabled_only:
       sql += ' WHERE s.enabled=1'
-    result: Dict[str, DevinCliSinkConfig] = {}
+    result: Dict[str, AgentSinkConfig] = {}
     for r in self._conn.execute(f'{sql} ORDER BY s.code').fetchall():
       config = self._sink_row(r)
       if config is not None:
@@ -509,10 +528,9 @@ class CaptureDB(BaseSQLiteDB):
   ) -> List[Dict[str, Any]]:
     where_sql, sql_params = self._sink_where(query or AgentSinkQuery())
     rows = self._conn.execute(
-      f'''SELECT s.code, s.type, s.enabled, d.session_id, d.workdir,
-                 d.retry_seconds, d.queue_cap, s.created_at, s.updated_at,
-                 (SELECT COUNT(*) FROM rule_sink rs WHERE rs.sink_code = s.code) AS ref_count
-          FROM agent_sink s LEFT JOIN agent_sink_devin_cli d ON d.code = s.code
+      f'''SELECT {self._SINK_COLUMNS}, s.created_at, s.updated_at,
+                (SELECT COUNT(*) FROM rule_sink rs WHERE rs.sink_code = s.code) AS ref_count
+          {self._SINK_FROM}
           {where_sql} ORDER BY s.created_at DESC, s.code ASC LIMIT ? OFFSET ?''',
       tuple(sql_params) + (page_size, (page_num - 1) * page_size)).fetchall()
     result = []
@@ -522,7 +540,7 @@ class CaptureDB(BaseSQLiteDB):
         continue
       result.append({
         'code': r[0], **config,
-        'created_at': r[7], 'updated_at': r[8], 'ref_count': r[9],
+        'created_at': r[8], 'updated_at': r[9], 'ref_count': r[10],
       })
     return result
 
@@ -533,17 +551,15 @@ class CaptureDB(BaseSQLiteDB):
       f'SELECT COUNT(*) FROM agent_sink s{where_sql}', tuple(sql_params)).fetchone()[0]
 
   @_ensure_open(default=None)
-  def get_sink(self, code: str) -> Optional[DevinCliSinkConfig]:
+  def get_sink(self, code: str) -> Optional[AgentSinkConfig]:
     row = self._conn.execute(
-      '''SELECT s.code, s.type, s.enabled, d.session_id, d.workdir,
-                d.retry_seconds, d.queue_cap
-         FROM agent_sink s LEFT JOIN agent_sink_devin_cli d ON d.code = s.code
-         WHERE s.code=?''', (code,)).fetchone()
+      f'{self._SINK_SELECT} WHERE s.code=?', (code,)).fetchone()
     return self._sink_row(row) if row else None
 
-  # sink 行 → DevinCliSinkConfig：类型分派 join 参数列（新类型在此加分支）
+  # sink 行 → AgentSinkConfig：类型分派子表参数列（新类型在此加分支）
+  # 列序固定 = _SINK_COLUMNS（0..6 共享，7=acp 专属 prompt_timeout）
   @staticmethod
-  def _sink_row(row: sqlite3.Row) -> Optional[DevinCliSinkConfig]:
+  def _sink_row(row: sqlite3.Row) -> Optional[AgentSinkConfig]:
     sink_type = row[1]
     if sink_type == 'devin_cli':
       return {
@@ -554,11 +570,21 @@ class CaptureDB(BaseSQLiteDB):
         'retry_seconds': row[5] if row[5] is not None else 120.0,
         'queue_cap': row[6] if row[6] is not None else 50,
       }
+    if sink_type == 'devin_acp':
+      return {
+        'type': 'devin_acp',
+        'enabled': bool(row[2]),
+        'session_id': row[3] or '',
+        'workdir': row[4] or '',
+        'retry_seconds': row[5] if row[5] is not None else 60.0,
+        'queue_cap': row[6] if row[6] is not None else 50,
+        'prompt_timeout': row[7] if row[7] is not None else 300.0,
+      }
     DB_LOGGER.warning(f'sink {row[0]} 类型不支持（{sink_type}），跳过')
     return None
 
   @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '写入失败'))
-  def upsert_sink(self, code: str, config: DevinCliSinkConfig) -> OperationResult:
+  def upsert_sink(self, code: str, config: AgentSinkConfig) -> OperationResult:
     """sink upsert：父表 + 类型参数子表两写，一个事务包住"""
     err = validate_agent_sink(code, config)
     if err:
@@ -586,11 +612,37 @@ class CaptureDB(BaseSQLiteDB):
             (code, config.get('session_id', ''), config.get('workdir', ''),
              float(config.get('retry_seconds', 120)),
              int(config.get('queue_cap', 50))))
+        elif config['type'] == 'devin_acp':
+          conn.execute(
+            '''INSERT INTO agent_sink_devin_acp (code, session_id, workdir, retry_seconds, queue_cap, prompt_timeout)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(code) DO UPDATE SET
+                 session_id=excluded.session_id, workdir=excluded.workdir,
+                 retry_seconds=excluded.retry_seconds,
+                 queue_cap=excluded.queue_cap,
+                 prompt_timeout=excluded.prompt_timeout''',
+            (code, config.get('session_id', ''), config.get('workdir', ''),
+             float(config.get('retry_seconds', 60)),
+             int(config.get('queue_cap', 50)),
+             float(config.get('prompt_timeout', 300))))
       return _ok()
     except sqlite3.IntegrityError as e:
       return _fail(BIZ_CONSTRAINT_VIOLATION, f'引用完整性校验失败: {e}')
     except Exception as e:
       return _fail(BIZ_DB_ERROR, f'数据库操作失败: {e}')
+
+  # devin_acp sink 自建会话 id 回写：首事件 session/new 成功后单列领养锚定
+  # （子表无时间戳列——参数表与 agent_sink_devin_cli 同构，时间戳语义在父表）
+  @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '回写失败'))
+  def update_sink_session_id(self, code: str, session_id: str) -> OperationResult:
+    try:
+      cur = self._conn.execute(
+        'UPDATE agent_sink_devin_acp SET session_id=? WHERE code=?', (session_id, code))
+      if cur.rowcount == 0:
+        return _fail(BIZ_DATA_NOT_FOUND, f'devin_acp sink 不存在: {code}')
+      return _ok()
+    except Exception as e:
+      return _fail(BIZ_DB_ERROR, f'session_id 回写失败: {e}')
 
   @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '删除失败'))
   def delete_sink(self, code: str) -> OperationResult:
@@ -602,7 +654,7 @@ class CaptureDB(BaseSQLiteDB):
 
   @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '改名失败'))
   def rename_sink(self, old_code: str, new_code: str) -> OperationResult:
-    """sink 改名：单条 UPDATE，rule_sink/agent_sink_devin_cli 引用经 ON UPDATE CASCADE 级联"""
+    """sink 改名：单条 UPDATE，rule_sink/类型参数子表引用经 ON UPDATE CASCADE 级联"""
     if not new_code or not CODE_PATTERN.match(new_code):
       return _fail(BIZ_PARAM_INVALID, f'sink code 非法（{new_code}），须字母开头由字母/数字/_/./-组成')
     try:

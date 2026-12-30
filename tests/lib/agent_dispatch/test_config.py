@@ -2,6 +2,8 @@
 import lib.agent_dispatch.config as cfg
 from app_types.mitmproxy_types import CaptureRule
 from lib.agent_dispatch.config import (
+  DEFAULT_ACP_RETRY_SECONDS,
+  DEFAULT_PROMPT_TIMEOUT,
   DEFAULT_QUEUE_CAP,
   DEFAULT_RETRY_SECONDS,
   _build_rule_sink_map,
@@ -27,6 +29,16 @@ def _sink_config(tmp_work_dir, **kw):
   base = {
     'type': 'devin_cli',
     'session_id': 'sess-x',
+    'workdir': tmp_work_dir,
+  }
+  base.update(kw)
+  return base
+
+
+def _acp_config(tmp_work_dir, **kw):
+  base = {
+    'type': 'devin_acp',
+    'session_id': '',
     'workdir': tmp_work_dir,
   }
   base.update(kw)
@@ -135,3 +147,62 @@ class TestBuildSinkValidation:
     assert sink is not None
     assert sink.retry_seconds == DEFAULT_RETRY_SECONDS
     assert sink.queue.maxsize == DEFAULT_QUEUE_CAP
+
+
+class TestBuildAcpSink:
+  def test_acp_builds_with_empty_session_id(self, tmp_work_dir):
+    # devin_acp session_id 可空（首事件自建）：与 devin_cli 必填的差异面
+    sink = cfg._build_sink('x', _acp_config(tmp_work_dir), DEVIN_PATH)
+    assert sink is not None
+    assert sink.session_id == ''
+    # acp 类型默认值面：retry 60 / prompt_timeout 300（与 cli 120/无此键 区分）
+    assert sink.retry_seconds == DEFAULT_ACP_RETRY_SECONDS
+    assert sink._prompt_timeout == DEFAULT_PROMPT_TIMEOUT
+
+  def test_acp_missing_workdir_skips(self, tmp_work_dir):
+    assert cfg._build_sink('x', _acp_config(tmp_work_dir, workdir=''), DEVIN_PATH) is None
+    assert cfg._build_sink(
+      'x', _acp_config(tmp_work_dir, workdir='Z:\\nonexistent\\'), DEVIN_PATH) is None
+
+  def test_acp_devin_path_none_skips(self, tmp_work_dir):
+    assert cfg._build_sink('x', _acp_config(tmp_work_dir), None) is None
+
+  def test_acp_illegal_session_id_falls_back_empty(self, tmp_work_dir):
+    sink = cfg._build_sink('x', _acp_config(tmp_work_dir, session_id=7), DEVIN_PATH)
+    assert sink is not None and sink.session_id == ''
+
+  def test_acp_optional_fields_fall_back(self, tmp_work_dir):
+    sink = cfg._build_sink(
+      'x', _acp_config(tmp_work_dir, retry_seconds=0, prompt_timeout='x', queue_cap=-3),
+      DEVIN_PATH)
+    assert sink.retry_seconds == DEFAULT_ACP_RETRY_SECONDS
+    assert sink._prompt_timeout == DEFAULT_PROMPT_TIMEOUT
+    assert sink.queue.maxsize == DEFAULT_QUEUE_CAP
+
+
+class TestAcpDispatcherWiring:
+  def test_on_session_created_hook_injected(self, tmp_work_dir):
+    seen = []
+    dispatcher = create_agent_dispatcher(
+      [_rule(sinks=['a'])], {'a': _acp_config(tmp_work_dir)},
+      enabled=True, devin_path=DEVIN_PATH,
+      on_session_created=lambda code, sid: seen.append((code, sid)))
+    try:
+      assert dispatcher is not None
+      sink = dispatcher._sinks['a']
+      sink._on_session_created('a', 'sid-9')
+      assert seen == [('a', 'sid-9')]
+    finally:
+      if dispatcher is not None:
+        dispatcher.stop()
+
+  def test_mixed_cli_and_acp_sinks_build(self, tmp_work_dir):
+    sinks = {'cli': _sink_config(tmp_work_dir), 'acp': _acp_config(tmp_work_dir)}
+    dispatcher = create_agent_dispatcher(
+      [_rule(sinks=['cli', 'acp'])], sinks, enabled=True, devin_path=DEVIN_PATH)
+    try:
+      assert dispatcher is not None
+      assert set(dispatcher._sinks.keys()) == {'cli', 'acp'}
+    finally:
+      if dispatcher is not None:
+        dispatcher.stop()

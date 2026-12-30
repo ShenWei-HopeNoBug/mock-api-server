@@ -9,8 +9,8 @@ import sys
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
-from acp_client import AcpError
 from probe_common import (
   MOCK_MCP_URL,
   WORK_DIR,
@@ -19,6 +19,8 @@ from probe_common import (
   report,
   spawn_acp,
 )
+
+from lib.agent_dispatch.acp_client import AcpError
 
 # mock 服务 /ping 探活路径（mcp_server.py 自带路由）
 PING_URL = 'http://127.0.0.1:8765/ping'

@@ -10,9 +10,10 @@ import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from acp_client import (
+from lib.agent_dispatch.acp_client import (
   AcpProcess,
-  auto_approve_permission,
+  PromptCollector,
+  initialize,
   make_fs_read_handler,
   make_fs_write_handler,
 )
@@ -128,17 +129,9 @@ def preamble(script_name: str) -> None:
     sys.exit(2)
 
 
-# 统一 initialize：clientCapabilities 只声明真会应答的（fs 读写真做，terminal 不声明——
-# 声明了 agent 可能发 terminal/* 反向请求，探针只回 -32601）
+# 探针 initialize 薄封装：能力面与 lib 版一致，client_name 区分探针身份
 def do_initialize(acp: AcpProcess, timeout: float = 30.0) -> Dict[str, Any]:
-  return acp.request('initialize', {
-    'protocolVersion': 1,
-    'clientCapabilities': {
-      'fs': {'readTextFile': True, 'writeTextFile': True},
-      'terminal': False,
-    },
-    'clientInfo': {'name': 'mas-acp-probe', 'version': '0.1.0'},
-  }, timeout=timeout)
+  return initialize(acp, client_name='mas-acp-probe', timeout=timeout)
 
 
 # 探针 spawn 快捷封装：transcript 落盘 + fs 应答 + 权限自动批准（计数留痕）
@@ -160,41 +153,3 @@ def spawn_acp(
   acp.on_request('fs/read_text_file', make_fs_read_handler(WORK_DIR))
   acp.on_request('fs/write_text_file', make_fs_write_handler(WORK_DIR))
   return acp, collector
-
-
-# session/update 通知收集器：文本增量拼接 + 工具调用/计划/权限计数留痕
-class PromptCollector:
-  def __init__(self, acp: AcpProcess) -> None:
-    self.text_parts: List[str] = []
-    self.tool_calls: List[Dict[str, Any]] = []
-    self.update_kinds: List[str] = []
-    self.permission_count: int = 0
-    acp.on_notification('session/update', self._on_update)
-
-  def _on_update(self, params: Dict[str, Any]) -> None:
-    update = params.get('update') or {}
-    kind = update.get('sessionUpdate', '')
-    self.update_kinds.append(kind)
-    if kind == 'agent_message_chunk':
-      content = update.get('content') or {}
-      if content.get('type') == 'text':
-        self.text_parts.append(content.get('text', ''))
-    elif kind in ('tool_call', 'tool_call_update'):
-      self.tool_calls.append(update)
-
-  # session/request_permission 应答包装：自动批准 + 计数
-  def auto_approve(self, params: Dict[str, Any]) -> Dict[str, Any]:
-    self.permission_count += 1
-    return auto_approve_permission(params)
-
-  # agent 回复全文（增量拼接）
-  @property
-  def text(self) -> str:
-    return ''.join(self.text_parts)
-
-  # 清屏复用（同一 collector 跨 prompt 时）
-  def reset(self) -> None:
-    self.text_parts.clear()
-    self.tool_calls.clear()
-    self.update_kinds.clear()
-    self.permission_count = 0

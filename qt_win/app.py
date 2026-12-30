@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 import app_env
-from app_types.agent_dispatch_types import DevinCliSinkConfig
+from app_types.agent_dispatch_types import AgentSinkConfig
 from app_types.app_gui_types import AppServerRunningData
 from app_types.mcp_server_types import McpServerRunConfig
 from app_types.mitmproxy_types import CaptureEventPayload, CaptureRule, MitmproxyRunConfig
@@ -708,7 +708,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       # devin_path 为全局环境键（agent_dispatch.devin_path），装配层一次解析注入
       self._agent_dispatcher = create_agent_dispatcher(
         capture_rules, sinks, is_agent_dispatch_enabled(self.work_dir),
-        devin_path=get_agent_dispatch_env(self.work_dir).get('devin_path', ''))
+        devin_path=get_agent_dispatch_env(self.work_dir).get('devin_path', ''),
+        # devin_acp 自建会话回写：缓存连接的 DAO 单列写（BaseSQLiteDB 线程锁，worker 线程直调安全）
+        on_session_created=CaptureDBCache.get(self.work_dir).update_sink_session_id)
 
     # 网络监听端口检查
     if is_local_port_occupied(self.catch_server_port):
@@ -940,7 +942,7 @@ class MainWindow(QMainWindow, Ui_MainWindow):
       self._dispatch_watch_event(item)
 
   # 读取 capture.db 装配快照：启用规则集 + sink 集（读库异常按空回落 + 告警，不阻塞抓包启动）
-  def _load_capture_snapshot(self) -> Tuple[List[CaptureRule], Dict[str, DevinCliSinkConfig]]:
+  def _load_capture_snapshot(self) -> Tuple[List[CaptureRule], Dict[str, AgentSinkConfig]]:
     try:
       db = CaptureDB(os.path.abspath(f'{self.work_dir}{CAPTURE_DB_PATH}'))
       try:

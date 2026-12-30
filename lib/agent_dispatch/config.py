@@ -5,20 +5,29 @@
 # 本文件不触存储，只做装配。总闸 agent_dispatch 由调用方读取传入。
 import os
 import shutil
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from app_types.agent_dispatch_types import DevinCliSinkConfig
+from app_types.agent_dispatch_types import AgentSinkConfig
 from app_types.mitmproxy_types import CaptureRule
+from lib.agent_dispatch.base_sink import BaseAgentSink
+from lib.agent_dispatch.devin_acp import DevinAcpSink
 from lib.agent_dispatch.devin_cli import DevinCliSink
 from lib.agent_dispatch.dispatcher import AgentDispatcher
 from lib.logger_lib import APP_LOGGER
 
 # session_locked 退避重试间隔缺省值（秒）：实测 Desktop 锁静默期 ~10min，120s 覆盖且省 spawn
 DEFAULT_RETRY_SECONDS = 120.0
+# devin_acp 锁占退避缺省（秒）：ACP 锁窗窄（进程死 ≤10s 释 / Desktop 驻留 ~10min），节拍更积极
+DEFAULT_ACP_RETRY_SECONDS = 60.0
+# devin_acp 单回合超时缺省（秒）：超时走 session/cancel 优雅取消（替代 spawn 600s 硬杀）
+DEFAULT_PROMPT_TIMEOUT = 300.0
 # 驻留队列上限缺省值（条）
 DEFAULT_QUEUE_CAP = 50
 # devin 系执行体类型：共用同一 devin.exe 二进制（devin -r / devin acp 两子命令）
 DEVIN_SINK_TYPES = ('devin_cli', 'devin_acp')
+
+# devin_acp 自建会话回写钩签名：(sink_code, session_id) → 任意（装配层注入 DAO 写）
+OnSessionCreated = Callable[[str, str], Any]
 
 
 # devin.exe 自动探测候选：devin_path 空 / PATH 未装时的兜底（Windsurf 捆绑位）
@@ -55,11 +64,13 @@ def resolve_devin_path(configured: str, code: str = '') -> Tuple[Optional[str], 
 # 装配 watch 事件 agent 投递器：总闸关 / 无规则引用 / 无可用 sink → None（基建不进场）
 # devin_path 为全局环境键（mitmproxy_config.json agent_dispatch.devin_path），
 # 装配入口一次解析注入全部 devin 系 sink；探测失败 = devin-* 全体跳过。
+# on_session_created：devin_acp 自建会话 id 回写钩（装配层注入 DAO 单列写）。
 def create_agent_dispatcher(
     rules: List[CaptureRule],
-    sinks: Dict[str, DevinCliSinkConfig],
+    sinks: Dict[str, AgentSinkConfig],
     enabled: bool,
     devin_path: str = '',
+    on_session_created: Optional[OnSessionCreated] = None,
 ) -> Optional[AgentDispatcher]:
   if not enabled:
     return None
@@ -72,7 +83,7 @@ def create_agent_dispatcher(
   needs_devin = any(
     (sinks.get(c) or {}).get('type') in DEVIN_SINK_TYPES for c in referenced)
   devin_resolved = resolve_devin_path(devin_path)[0] if needs_devin else None
-  built: Dict[str, DevinCliSink] = {}
+  built: Dict[str, BaseAgentSink] = {}
   for code in sorted(referenced):
     config = sinks.get(code)
     if config is None:
@@ -80,7 +91,7 @@ def create_agent_dispatcher(
       continue
     if not config.get('enabled', True):
       continue  # 停用的 sink 按用户意图静默跳过（非异常）
-    sink = _build_sink(code, config, devin_resolved)
+    sink = _build_sink(code, config, devin_resolved, on_session_created)
     if sink is not None:
       built[code] = sink
   if not built:
@@ -111,12 +122,25 @@ def _build_rule_sink_map(rules: List[CaptureRule]) -> Dict[str, List[str]]:
 # devin_path 为装配层已解析路径；None = 探测失败（warn 装配层已打，此处静默跳过）
 def _build_sink(
     code: str,
-    config: DevinCliSinkConfig,
+    config: AgentSinkConfig,
+    devin_path: Optional[str],
+    on_session_created: Optional[OnSessionCreated] = None,
+) -> Optional[BaseAgentSink]:
+  sink_type = config.get('type')
+  if sink_type == 'devin_cli':
+    return _build_devin_cli(code, config, devin_path)
+  if sink_type == 'devin_acp':
+    return _build_devin_acp(code, config, devin_path, on_session_created)
+  APP_LOGGER.warning('agent sink {} 类型不支持（{}），跳过'.format(code, sink_type))
+  return None
+
+
+# devin_cli sink 装配：session_id 必填（借用户会话），spawn cwd = workdir
+def _build_devin_cli(
+    code: str,
+    config: AgentSinkConfig,
     devin_path: Optional[str],
 ) -> Optional[DevinCliSink]:
-  if config.get('type') != 'devin_cli':
-    APP_LOGGER.warning('agent sink {} 类型不支持（{}），跳过'.format(code, config.get('type')))
-    return None
   if devin_path is None:
     return None
   session_id = config.get('session_id') or ''
@@ -127,22 +151,56 @@ def _build_sink(
   if not os.path.isdir(workdir):
     APP_LOGGER.warning('agent sink {} workdir 不存在（{}），跳过'.format(code, workdir))
     return None
-  retry_seconds = config.get('retry_seconds', DEFAULT_RETRY_SECONDS)
-  if isinstance(retry_seconds, bool) or not isinstance(retry_seconds, (int, float)) or retry_seconds <= 0:
-    APP_LOGGER.warning(
-      'agent sink {} retry_seconds 非法（{}），回落默认 {}s'.format(
-        code, retry_seconds, DEFAULT_RETRY_SECONDS))
-    retry_seconds = DEFAULT_RETRY_SECONDS
-  queue_cap = config.get('queue_cap', DEFAULT_QUEUE_CAP)
-  if isinstance(queue_cap, bool) or not isinstance(queue_cap, int) or queue_cap <= 0:
-    APP_LOGGER.warning(
-      'agent sink {} queue_cap 非法（{}），回落默认 {}'.format(code, queue_cap, DEFAULT_QUEUE_CAP))
-    queue_cap = DEFAULT_QUEUE_CAP
   return DevinCliSink(
     code=code,
     session_id=session_id,
     workdir=workdir,
     devin_path=devin_path,
-    retry_seconds=float(retry_seconds),
-    queue_cap=queue_cap,
+    retry_seconds=_opt_positive(config, 'retry_seconds', DEFAULT_RETRY_SECONDS, code),
+    queue_cap=int(_opt_positive(config, 'queue_cap', DEFAULT_QUEUE_CAP, code)),
   )
+
+
+# devin_acp sink 装配：session_id 可空（空 = 首事件自建专用会话并回写）；workdir 必填
+def _build_devin_acp(
+    code: str,
+    config: AgentSinkConfig,
+    devin_path: Optional[str],
+    on_session_created: Optional[OnSessionCreated],
+) -> Optional[DevinAcpSink]:
+  if devin_path is None:
+    return None
+  session_id = config.get('session_id')
+  if not isinstance(session_id, str):
+    if session_id is not None:
+      APP_LOGGER.warning('agent sink {} session_id 非法（{}），按空处理'.format(code, session_id))
+    session_id = ''
+  workdir = config.get('workdir') or ''
+  if not os.path.isdir(workdir):
+    APP_LOGGER.warning('agent sink {} workdir 不存在（{}），跳过'.format(code, workdir))
+    return None
+  return DevinAcpSink(
+    code=code,
+    session_id=session_id,
+    workdir=workdir,
+    devin_path=devin_path,
+    retry_seconds=_opt_positive(config, 'retry_seconds', DEFAULT_ACP_RETRY_SECONDS, code),
+    queue_cap=int(_opt_positive(config, 'queue_cap', DEFAULT_QUEUE_CAP, code)),
+    prompt_timeout=_opt_positive(config, 'prompt_timeout', DEFAULT_PROMPT_TIMEOUT, code),
+    on_session_created=on_session_created,
+  )
+
+
+# sink 共享标量校验：正数回落类型默认（非法 warn 不拒建）
+def _opt_positive(
+    config: AgentSinkConfig,
+    key: str,
+    default: float,
+    code: str,
+) -> float:
+  value = config.get(key, default)
+  if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+    APP_LOGGER.warning(
+      'agent sink {} {} 非法（{}），回落默认 {}'.format(code, key, value, default))
+    return default
+  return value

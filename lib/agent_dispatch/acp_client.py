@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 # ACP（Agent Client Protocol）最小 stdio 客户端：JSON-RPC 2.0 行分隔消息
 #
-# 版本基线：devin 3000.17.27 探明（B:\Windsurf\resources\app\extensions\windsurf\devin\bin\devin.exe）。
-# 协议认知以 transcripts/*.jsonl 实测流水为准——本实现只保证发收骨架正确，
-# 具体方法名/字段形态遇协议演进先改这里，探针脚本不动。
+# 版本基线：devin 3000.17.27 探明（explore/devin/FINDINGS.md）。
+# 协议认知以 transcripts/*.jsonl 实测流水为准——方法名/字段形态随 devin 演进时
+# 收敛在本文件改，sink 层（devin_acp.py）只感知 AcpError 三段式。
 import json
 import os
 import subprocess
@@ -24,6 +24,11 @@ class AcpError(Exception):
 # agent→client 请求处理器签名：params → result dict（抛 AcpError 回结构化错误）
 RequestHandler = Callable[[Dict[str, Any]], Dict[str, Any]]
 NotificationHandler = Callable[[Dict[str, Any]], None]
+
+# 已探明的协议错误码（FINDINGS.md）：
+ACP_ERR_PROCESS_DIED = -32000   # 管道关闭/进程退出，fail_all_pending 统一形态
+ACP_ERR_LOCKED = -32015         # 会话被占（already open in another process）
+ACP_ERR_NOT_LOADED = -32016     # 本进程未加载该会话（须 session/load 补偿）
 
 
 # session/request_permission 自动批准策略：选第一个 kind 含 allow 的 option，全灭回第一个
@@ -66,6 +71,57 @@ def make_fs_write_handler(workdir: str) -> RequestHandler:
   return _handle
 
 
+# 统一 initialize：clientCapabilities 只声明真会应答的（fs 读写真做 jail 应答，
+# terminal 不声明——声明了 agent 可能发 terminal/* 反向请求，未注册只回 -32601）
+def initialize(acp: 'AcpProcess', client_name: str = 'mock-api-server', timeout: float = 30.0) -> Dict[str, Any]:
+  return acp.request('initialize', {
+    'protocolVersion': 1,
+    'clientCapabilities': {
+      'fs': {'readTextFile': True, 'writeTextFile': True},
+      'terminal': False,
+    },
+    'clientInfo': {'name': client_name, 'version': '0.1.0'},
+  }, timeout=timeout)
+
+
+# session/update 通知收集器：文本增量拼接 + 工具调用/计划/权限计数留痕
+class PromptCollector:
+  def __init__(self, acp: 'AcpProcess') -> None:
+    self.text_parts: List[str] = []
+    self.tool_calls: List[Dict[str, Any]] = []
+    self.update_kinds: List[str] = []
+    self.permission_count: int = 0
+    acp.on_notification('session/update', self._on_update)
+
+  def _on_update(self, params: Dict[str, Any]) -> None:
+    update = params.get('update') or {}
+    kind = update.get('sessionUpdate', '')
+    self.update_kinds.append(kind)
+    if kind == 'agent_message_chunk':
+      content = update.get('content') or {}
+      if content.get('type') == 'text':
+        self.text_parts.append(content.get('text', ''))
+    elif kind in ('tool_call', 'tool_call_update'):
+      self.tool_calls.append(update)
+
+  # session/request_permission 应答包装：自动批准 + 计数
+  def auto_approve(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    self.permission_count += 1
+    return auto_approve_permission(params)
+
+  # agent 回复全文（增量拼接）
+  @property
+  def text(self) -> str:
+    return ''.join(self.text_parts)
+
+  # 清屏复用（同一 collector 跨 prompt 时）
+  def reset(self) -> None:
+    self.text_parts.clear()
+    self.tool_calls.clear()
+    self.update_kinds.clear()
+    self.permission_count = 0
+
+
 class AcpProcess:
   """devin acp 子进程封装：spawn + 行分隔 JSON-RPC 派发 + 双向 transcript 落盘"""
 
@@ -88,7 +144,7 @@ class AcpProcess:
     self._request_handlers: Dict[str, RequestHandler] = {}
     self._notification_handlers: Dict[str, List[NotificationHandler]] = {}
     self._transcript: Optional[Any] = None
-    # stderr 全量收集（行尾噪音排查用；探针结束时打印）
+    # stderr 全量收集（死进程时打日志用）
     self.stderr_lines: List[str] = []
     self._closed = threading.Event()
 
@@ -115,6 +171,7 @@ class AcpProcess:
       encoding='utf-8',
       errors='replace',
       bufsize=1,
+      creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
     )
     threading.Thread(target=self._reader_loop, daemon=True, name='acp-reader').start()
     threading.Thread(target=self._stderr_loop, daemon=True, name='acp-stderr').start()
@@ -204,7 +261,7 @@ class AcpProcess:
       elif 'method' in msg:
         self._handle_incoming_notification(msg)
     # 管道 EOF/进程死亡：fail 全部在途请求，防调用方干等到超时
-    self._fail_all_pending(AcpError(-32000, 'ACP 进程已退出（管道关闭）'))
+    self._fail_all_pending(AcpError(ACP_ERR_PROCESS_DIED, 'ACP 进程已退出（管道关闭）'))
 
   def _resolve_pending(self, msg: Dict[str, Any]) -> None:
     with self._pending_lock:

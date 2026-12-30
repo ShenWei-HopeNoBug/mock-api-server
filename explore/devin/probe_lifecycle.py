@@ -10,8 +10,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
-from acp_client import AcpError
 from probe_common import (
   WORK_DIR,
   devin_list_session_ids,
@@ -20,6 +20,8 @@ from probe_common import (
   report,
   spawn_acp,
 )
+
+from lib.agent_dispatch.acp_client import AcpError
 
 # 记忆标记数字：隔离/续接判定用（避开常见数，防模型编造命中）
 MARKER = '4261'

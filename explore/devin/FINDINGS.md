@@ -47,7 +47,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `acp_client.py` | 最小 ACP stdio 客户端：行分隔 JSON、request/notify/反向请求应答、JSONL transcript、进程回收。**可直接作正式执行体底座** |
+| `acp_client.py`（已 promote 至 `lib/agent_dispatch/acp_client.py`） | 最小 ACP stdio 客户端：行分隔 JSON、request/notify/反向请求应答、JSONL transcript、进程回收。已成为正式执行体底座 |
 | `probe_common.py` | 版本自检（基线 3000.17.27）/ `WORK_DIR` / `devin list` helper / 报告器 / spawn_acp |
 | `probe_capabilities.py` | Q1：握手 + 能力面 + auth 探测 |
 | `probe_lifecycle.py` | Q2a/Q3/Q4：new→prompt→隔离→load→`devin list` 可见性 |

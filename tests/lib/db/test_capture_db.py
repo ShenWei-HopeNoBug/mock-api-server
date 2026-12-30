@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import pytest
 
-from app_types.agent_dispatch_types import DevinCliSinkConfig
+from app_types.agent_dispatch_types import DevinAcpSinkConfig, DevinCliSinkConfig
 from app_types.mitmproxy_types import CaptureRule
 from config.enum.BIZ_CODE import (
   BIZ_CONSTRAINT_VIOLATION,
@@ -26,6 +26,15 @@ def _sink(**kw) -> DevinCliSinkConfig:
   base: DevinCliSinkConfig = {
     'type': 'devin_cli', 'enabled': True, 'session_id': 'sess-1', 'workdir': r'B:\work',
     'retry_seconds': 120, 'queue_cap': 50,
+  }
+  base.update(kw)
+  return base
+
+
+def _acp_sink(**kw) -> DevinAcpSinkConfig:
+  base: DevinAcpSinkConfig = {
+    'type': 'devin_acp', 'enabled': True, 'session_id': '', 'workdir': r'B:\work',
+    'retry_seconds': 60, 'queue_cap': 50, 'prompt_timeout': 300,
   }
   base.update(kw)
   return base
@@ -446,6 +455,65 @@ def test_validate_sink_numeric_fields(cfg):
 def test_validate_sink_bad_code():
   assert validate_agent_sink('', _sink()) is not None
   assert validate_agent_sink('1x', _sink()) is not None
+
+
+# -------------------
+# devin_acp sink（类型参数子表分派）
+# -------------------
+
+def test_acp_sink_round_trip(capture_db):
+  assert capture_db.upsert_sink('acp_inbox', _acp_sink())['status_code'] == BIZ_SUCCESS
+  s = capture_db.get_sink('acp_inbox')
+  assert s['type'] == 'devin_acp' and s['session_id'] == ''
+  assert s['retry_seconds'] == 60 and s['queue_cap'] == 50 and s['prompt_timeout'] == 300
+
+
+def test_acp_sink_in_list_and_page(capture_db):
+  capture_db.upsert_sink('acp_inbox', _acp_sink())
+  capture_db.upsert_sink('cli_inbox', _sink())
+  sinks = capture_db.list_sinks()
+  # 双 LEFT JOIN 互斥命中：两类型同表共存不串列
+  assert sinks['acp_inbox'] == {
+    'type': 'devin_acp', 'enabled': True, 'session_id': '', 'workdir': r'B:\work',
+    'retry_seconds': 60, 'queue_cap': 50, 'prompt_timeout': 300,
+  }
+  assert 'prompt_timeout' not in sinks['cli_inbox']
+  rows = {r['code']: r for r in capture_db.list_sinks_page({})}
+  assert rows['acp_inbox']['prompt_timeout'] == 300
+  assert rows['cli_inbox']['retry_seconds'] == 120
+
+
+def test_acp_sink_update_overwrites_type_params(capture_db):
+  capture_db.upsert_sink('a', _acp_sink(prompt_timeout=100))
+  capture_db.upsert_sink('a', _acp_sink(prompt_timeout=200, session_id='s9', retry_seconds=30))
+  s = capture_db.get_sink('a')
+  assert s['prompt_timeout'] == 200 and s['session_id'] == 's9' and s['retry_seconds'] == 30
+
+
+def test_acp_sink_validate_matrix(capture_db):
+  # session_id 可空（自建）；workdir/prompt_timeout/session_id 形态非法拒写
+  assert capture_db.upsert_sink('a', _acp_sink(session_id=''))['status_code'] == BIZ_SUCCESS
+  assert capture_db.upsert_sink('b', _acp_sink(workdir=''))['status_code'] == BIZ_PARAM_INVALID
+  assert capture_db.upsert_sink('c', _acp_sink(prompt_timeout=0))['status_code'] == BIZ_PARAM_INVALID
+  assert capture_db.upsert_sink('d', _acp_sink(session_id=7))['status_code'] == BIZ_PARAM_INVALID
+  assert validate_agent_sink('e', _acp_sink()) is None
+
+
+def test_update_sink_session_id(capture_db):
+  capture_db.upsert_sink('acp_inbox', _acp_sink())
+  assert capture_db.update_sink_session_id('acp_inbox', 'sid-9')['status_code'] == BIZ_SUCCESS
+  assert capture_db.get_sink('acp_inbox')['session_id'] == 'sid-9'
+  # 不存在 / 非 acp 类型行：rowcount=0 → DATA_NOT_FOUND
+  assert capture_db.update_sink_session_id('ghost', 'x')['status_code'] == BIZ_DATA_NOT_FOUND
+  capture_db.upsert_sink('cli_inbox', _sink())
+  assert capture_db.update_sink_session_id('cli_inbox', 'x')['status_code'] == BIZ_DATA_NOT_FOUND
+
+
+def test_acp_sink_delete_cascades(capture_db):
+  capture_db.upsert_sink('acp_inbox', _acp_sink())
+  assert capture_db.delete_sink('acp_inbox')['status_code'] == BIZ_SUCCESS
+  assert capture_db._conn.execute(
+    "SELECT COUNT(*) FROM agent_sink_devin_acp WHERE code='acp_inbox'").fetchone()[0] == 0
 
 
 # -------------------
