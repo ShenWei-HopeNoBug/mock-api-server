@@ -153,3 +153,42 @@ watch 事件投递层（devin_cli / devin_acp 两种 sink）当前形态：命�
 - [CAPTURE_PROXY_AND_AGENT_HOOK_DISCUSSION](CAPTURE_PROXY_AND_AGENT_HOOK_DISCUSSION.md) —— 抓包与 agent 挂载点前身讨论
 - `docs/plans/v0_1_7/capture/capture-agent-acp-round-session-changes.md` —— 轮次级会话语义（已实施 d912ed6）
 - `explore/devin/FINDINGS.md` —— devin CLI/ACP 能力基线（锁语义、MCP 免配置接入等实证依据）
+
+---
+
+## 续：2026-12-30 — devin sink 封存策略（同日续谈，细化 §7 并修正 §9）
+
+push sink 虽被 file-first 范式边缘化，但**做一半的基建不如做完整再封存**——趁代码刚落地、测试仍绿、设计上下文还热时收尾验证，留给未来的是验证过的资产而非半失忆的遗产。
+
+### 封存前完成标准（有界，做完即止）
+
+| 项 | 内容 |
+|---|---|
+| 代码审查 | `devin_acp.py`/`acp_client.py` 边角过一遍：respawn 循环上限、stop 时 in-flight prompt 处理、-32015 退避、`session/new` 超时重试孤儿、`prompt_timeout` 行为——测试覆盖主路径，边角靠人眼 |
+| 真机 E2E | 探针验过的是 ACP 机制，「抓包命中→队列→投递→devin 会话真出现回合」的端到端链路需实际跑通一次——封存质量的核心证据，依赖本机 devin 环境人工验证 |
+| 轮次语义手验 | `capture-agent-acp-round-session-changes.md` §5 三项：空 id 两轮出两会话且 DB 恒空、预填 id 领养、杀进程 respawn 领养 |
+
+### UI 隐藏语义（web-v3）：藏入口不藏数据
+
+- **藏创建/编辑路径**：新建 sink 的 type 只给 `file`；devin_acp/devin_cli 表单入口移除；
+- **不藏存量行**：已存在的 agent sink 仍须列表可见（标灰「高级类型」或只读化）——enabled 但不可见的 sink 会在后台静默烧 token；
+- **DB 层不动**：存量配置保持有效，复活只需放开 UI，零迁移；
+- **连带豁免**：acp 表单 `prompt_timeout` 丢值 bug 随入口隐藏自然埋葬，不再单修。
+
+### 封存路标
+
+方案文档/FINDINGS 标注「agent push sink：已验证封存，UI 隐藏，DB 直配可用」——避免将来误读代码状态。
+
+### 落地节奏修正（替换 §9 序号）
+
+```
+① devin sink 审查收尾 + E2E   —— 封存质量（原 §9 未列，新增前置）
+② file sink                   —— 新主通道（原①不变）
+③ CDP flag + 探针              —— 共享浏览器证伪（原②顺延）
+④ web-v3 可见性调整            —— file 暴露、agent 入口藏、存量只读（须 ② 完成后）
+⑤ 编排 v1 范围定稿             —— 依赖 ②③ 结论
+⑥ 热更新立项                   —— 按真实痛点评审
+⑦ list_capture_events          —— 与 ② 配套或紧随其后
+```
+
+①② 互不依赖可换序；④ 硬依赖 ②（file sink 存在才有可暴露之物）。§7 的「保留定位」结论不变，本节补的是「封存前先完成验证」这一前提。
