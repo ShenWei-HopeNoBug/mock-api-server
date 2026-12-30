@@ -209,4 +209,6 @@ acp 死/未建 → close 旧实例 + _ready=False → spawn(devin acp, cwd=workd
 
 方案修正：实施期 `_SINK_SELECT` 拆 `_SINK_COLUMNS`/`_SINK_FROM` 两常量（page 查询需往 SELECT 列表追加 created_at/ref_count 列——单列常量会把附加列错插进 FROM 子句）；`agent_sink_devin_acp` 不带时间戳列（与 `agent_sink_devin_cli` 参数子表同构，时间戳语义在父表），`update_sink_session_id` 相应不落 `updated_at`。
 
+方案修正：2026-12-30 立项增量修正——`session_id` 空值语义由「自建回写领养」改为「每抓包轮次自建仅内存」，回写钩链路与 `update_sink_session_id` 随之拆除；§7 决策表「`session_id` 回写 = 做」「pinned 跨重启复用」被反转，详见 [capture-agent-acp-round-session-changes](capture-agent-acp-round-session-changes.md)。
+
 待办（留手验）：启动应用抓包实战——`devin_acp_inbox` 启用 + 规则绑定 → 事件投递 → `devin list` 见专用会话 → 重启抓包 `session/load` 领养验证 → Desktop 撞锁观测。

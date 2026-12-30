@@ -30,6 +30,7 @@
 | [capture-devin-path-ui-plan](v0_1_7/capture/capture-devin-path-ui-plan.md) | `qt_ui/mitmproxy_config_win/{win_ui.ui,win_ui.py,mitmproxy_config_win_style.py}` / `qt_win/mitmproxy_config_dialog.py` | env 域 UI 批收口：抓包配置弹窗补 `devin_path` 输入行（label+QLineEdit+选择文件），插行 40px + 按钮行/窗高下移；.ui 编辑→uic 再生成 | 已实施 |
 | [capture-devin-path-readonly-changes](v0_1_7/capture/capture-devin-path-readonly-changes.md) | `qt_ui/mitmproxy_config_win/{win_ui.ui,win_ui.py,mitmproxy_config_win_style.py}` / `qt_win/mitmproxy_config_dialog.py` | `devin_path` 输入框只读化：对齐主面板 workdir 范式（禁用态+elide+tooltip 全文），member 存真值，补「清空」按钮回退自动探测 | 已实施 |
 | [capture-agent-acp-sink-plan](v0_1_7/capture/capture-agent-acp-sink-plan.md) | `lib/agent_dispatch/{base_sink,acp_client,devin_acp}.py`（新增）/ `lib/agent_dispatch/{devin_cli,config,dispatcher,__init__}.py` / `schema/capture/v1.sql` / `lib/db/capture_db.py` / `app_types` / `qt_win/app.py` / `tests` + web 仓 `captureSink` enum/d.ts | 第二执行体 `devin_acp`：`BaseAgentSink` 提炼（devin_cli 子类化行为零变化）+ acp_client promote + 常驻 `devin acp` 进程 pinned 专用会话（session_id 回写领养）+ acp 子表双 JOIN DAO；后端先行 DB 直插，表单 UI 批后置 | 待实施 |
+| [capture-agent-acp-round-session-changes](v0_1_7/capture/capture-agent-acp-round-session-changes.md) | `lib/agent_dispatch/{devin_acp,config}.py` / `qt_win/app.py` / `lib/db/capture_db.py` / `app_types` / `schema/capture/v1.sql` 注释 / `tests` | `devin_acp` 会话语义收窄「轮次级」：`session_id` 空=每抓包轮次自建仅内存（拆 `on_session_created` 回写钩 + `update_sink_session_id`），非空=用户钉住每轮领养；零 schema 迁移 | 待实施 |
 
 ### ui/
 
