@@ -145,3 +145,27 @@ record 录制是 wire 层被动消费者——与 watch 并行、agent 无感知
 - [CAPTURE_PROXY_AND_AGENT_HOOK_DISCUSSION](CAPTURE_PROXY_AND_AGENT_HOOK_DISCUSSION.md) —— 事件源架构与合成触发器的前身构想
 - `docs/plans/v0_1_7/capture/capture-agent-acp-round-session-changes.md` —— 轮次级会话语义（已实施 d912ed6）
 - `explore/devin/FINDINGS.md` —— devin CLI/ACP 能力基线
+
+---
+
+## 续：2026-12-30 — 协议面与 mock 主线扩展评估（同日续谈）
+
+### 抓包录制侧：SSE/WS 值得考虑
+
+- **SSE**：本质是长连接 HTTP + 流式响应体，与现有管线同构——录制抓到的是完整事件流文本，file sink 落盘即存档；回放侧（mock）恢复 `text/event-stream`+chunked 吐流也只是变体层小扩展。**机会型功能**：碰到第一个 LLM/流式接口要 mock 时按需补，不提前投资；
+- **WS**：mitmproxy 支持 websocket flow——WS 帧若能记进事件档案，即完成「**观察 WS 会话 → agent 读帧 → 现场手搓匹配协议的 stub**」闭环（**抓取喂制造**）。file sink 落地时顺带评估捎带 WS 帧的成本。
+
+### mock 服务侧：WS mock 否决，AI 手搓替代
+
+- **通用 WS mock 否决**：难点不在握手在语义——每个 WS 协议都是自定义状态机（何时发何帧、收何消息触发何响应、心跳怎么续），通用框架=为每种私有协议写规则引擎，投入与覆盖不成比；业界主流 mock 工具均不碰 WS 佐证；
+- **替代路径**：低频高复杂度需求不建机制——**AI 现场手搓一次性 stub**（50-100 行针对协议的服务端）复刻度反而更高、不进仓无维护税。判断标准从「够不够通用」改为「值不值得机制化」。
+
+### mock 主线高期望值候选（若投主线）
+
+| 候选 | 价值/成本 |
+|---|---|
+| **故障注入**（变体 `delay_ms`/`error_rate`） | 韧性测试真痛点；实现=返回前 sleep/概率换变体，成本极低——比流式协议确定性高得多 |
+| 响应模板动态字段（`{{timestamp}}` 类占位） | 让 mock 响应摆脱纯死数据；小特性 |
+| GraphQL operation 匹配（遗留项） | GraphQL 全走同一端点 POST，需按 body operation 区分——小众，碰到再议 |
+
+原则同上：**确定高频的建机制，低频高复杂的留给 AI 手搓**——mock 主线投资也按此标尺取舍。
