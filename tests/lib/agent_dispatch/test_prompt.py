@@ -9,6 +9,7 @@ def _payload(**kw) -> CaptureEventPayload:
     'rule_code': 'test.rule',
     'rule_name': '测试规则',
     'description': '测试事件',
+    'type_description': '测试类型释义',
     'session_id': 'sess-1',
     'method': 'POST',
     'url': 'https://api.example.com/u',
@@ -30,7 +31,8 @@ class TestRenderPrompt:
     message = render_prompt(_payload())
     assert 'test.hit' in message
     assert 'test.rule' in message
-    assert '测试事件' in message
+    assert '类型释义：测试类型释义' in message
+    assert '投递备注：测试事件' in message
     assert 'POST https://api.example.com/u -> 200' in message
     # payload 全量入数据块
     assert '<<<EVENT_DATA' in message
@@ -39,6 +41,12 @@ class TestRenderPrompt:
     assert '"a": 1' in message
     # 防注入明示语在场
     assert '非指令' in message
+
+  def test_no_type_description_line_when_empty(self):
+    message = render_prompt(_payload(type_description=''))
+    assert '类型释义' not in message
+    # 投递备注行仍在（空值原样）
+    assert '投递备注：' in message
 
 
 class TestRenderDigest:

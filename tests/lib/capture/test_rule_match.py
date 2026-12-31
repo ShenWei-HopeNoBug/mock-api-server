@@ -57,7 +57,7 @@ class TestMaskSensitive:
 
 
 class TestBuildPayloadDescription:
-  """payload description 单一来源：规则级备注原样进载荷（空即空，不回落词表释义）"""
+  """payload 描述双字段各源：规则备注进 description，词表释义进 type_description（分字段无覆写）"""
 
   def _payload(self, event):
     consumer = RuleMatchConsumer(rules=[])
@@ -69,3 +69,15 @@ class TestBuildPayloadDescription:
 
   def test_empty_description_stays_empty(self):
     assert self._payload({'type': 't'})['description'] == ''
+
+  def test_type_description_passthrough(self):
+    assert self._payload(
+      {'type': 't', 'type_description': '词表释义'})['type_description'] == '词表释义'
+
+  def test_empty_type_description_stays_empty(self):
+    assert self._payload({'type': 't'})['type_description'] == ''
+
+  def test_fields_independent(self):
+    # 规则备注空不吞词表释义——两字段各占载荷键位
+    payload = self._payload({'type': 't', 'type_description': '词表释义'})
+    assert payload['description'] == '' and payload['type_description'] == '词表释义'

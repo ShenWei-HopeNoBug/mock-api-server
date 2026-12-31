@@ -63,7 +63,8 @@ class RuleTrigger(TypedDict, total=False):
 class RuleEvent(TypedDict, total=False):
   """命中后产出事件的语义封装"""
   type: str  # 事件类型（订阅/分发键，词表 capture_event_type.code），约定点分隔如 'order.paid'
-  description: str  # 规则级备注（仅本规则语境的描述）；单一来源，空即空，不回落词表释义
+  description: str  # 规则级投递备注（仅本规则语境的描述）；单一来源，空即空
+  type_description: str  # 词表释义（capture_event_type.description）；DAO 读侧附加，写侧忽略
 
 
 class RuleDispatch(TypedDict, total=False):
@@ -97,7 +98,8 @@ class CaptureEventPayload(TypedDict, total=False):
   event_type: str  # 事件类型（agent 订阅键）
   rule_code: str  # 规则身份（管理面句柄）
   rule_name: str
-  description: str
+  description: str  # 规则级投递备注
+  type_description: str  # 词表释义；与 description 各源独立（分字段投递，非回落）
   session_id: str
   method: str
   url: str

@@ -160,6 +160,7 @@ class RuleMatchConsumer:
       'rule_code': rule_code,
       'rule_name': rule.get('name', ''),
       'description': event.get('description', ''),
+      'type_description': event.get('type_description', ''),
       'session_id': self.session_id,
       'method': method,
       'url': url,

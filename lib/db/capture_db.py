@@ -278,7 +278,8 @@ class CaptureDB(BaseSQLiteDB):
   # -------------------
 
   # 规则基础行；sinks 名单按 rule_sink 逐行查（集合语义按 code 排序）。
-  # event.description 只存规则级备注，不回落词表释义——单一来源，备注就是备注。
+  # event 两列各自单一来源：description=规则级投递备注、type_description=词表释义
+  # （LEFT JOIN 附加——词表行非常规缺失时规则不该从读面消失）。
   def _rule_rows(
       self,
       where: str = '',
@@ -289,8 +290,9 @@ class CaptureDB(BaseSQLiteDB):
   ) -> List[CaptureRule]:
     sql = f'''SELECT r.code, r.name, r.enabled, r.trigger_source, r.trigger_url_pattern,
                  r.trigger_method, r.trigger_response_status, r.event_type,
-                 r.event_description, r.dispatch_cooldown_seconds, r.created_at, r.updated_at
+                 r.event_description, t.description, r.dispatch_cooldown_seconds, r.created_at, r.updated_at
           FROM capture_rule r
+          LEFT JOIN capture_event_type t ON r.event_type = t.code
           {where} ORDER BY {order_by}'''
     if limit is not None:
       sql += ' LIMIT ? OFFSET ?'
@@ -310,10 +312,10 @@ class CaptureDB(BaseSQLiteDB):
           'method': self._json_list(r[5], r[0], 'trigger_method'),
           'response_status': self._json_list(r[6], r[0], 'trigger_response_status'),
         },
-        'event': {'type': r[7], 'description': r[8]},
-        'dispatch': {'cooldown_seconds': r[9], 'sinks': sinks},
-        'created_at': r[10],
-        'updated_at': r[11],
+        'event': {'type': r[7], 'description': r[8], 'type_description': r[9] or ''},
+        'dispatch': {'cooldown_seconds': r[10], 'sinks': sinks},
+        'created_at': r[11],
+        'updated_at': r[12],
       })
     return result
 

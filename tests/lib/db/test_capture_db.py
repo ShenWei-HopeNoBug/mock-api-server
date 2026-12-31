@@ -164,7 +164,8 @@ def test_rule_round_trip(capture_db):
   assert r['trigger'] == {
     'source': 'capture', 'url_pattern': r'api/order/pay',
     'method': ['POST'], 'response_status': [200]}
-  assert r['event'] == {'type': 'order.paid', 'description': '命中即通知'}
+  assert r['event'] == {
+    'type': 'order.paid', 'description': '命中即通知', 'type_description': '支付完成事件'}
   assert r['dispatch'] == {'cooldown_seconds': 10.0, 'sinks': []}
 
 
@@ -241,10 +242,19 @@ def test_rule_upsert_enabled_explicit(capture_db):
 
 
 def test_rule_empty_description_stays_empty(capture_db):
-  # 单一来源：规则级备注空即空，不回落词表释义
+  # 分字段各源：规则级备注空即空（不回落），词表释义走独立字段随行
   _ready(capture_db)
   capture_db.upsert_rule(_rule(event={'type': 'order.paid', 'description': ''}))
-  assert capture_db.get_rule('rule.demo')['event']['description'] == ''
+  event = capture_db.get_rule('rule.demo')['event']
+  assert event['description'] == ''
+  assert event['type_description'] == '支付完成事件'
+
+
+def test_rule_type_description_empty_when_vocab_blank(capture_db):
+  _ready(capture_db)
+  capture_db.upsert_event_type(_etype('plain.hit', description=''))
+  capture_db.upsert_rule(_rule(event={'type': 'plain.hit', 'description': '备注'}))
+  assert capture_db.get_rule('rule.demo')['event']['type_description'] == ''
 
 
 def test_rule_rows_carry_timestamps(capture_db):
