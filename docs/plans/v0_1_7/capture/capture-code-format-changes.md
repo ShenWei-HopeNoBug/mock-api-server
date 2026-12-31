@@ -59,7 +59,8 @@ ENTITY_CODE_PATTERN = re.compile(r'^[A-Z][A-Z0-9_]*$')
 
 | 日期 | commit | 内容 |
 |---|---|---|
-| - | - | - |
+| 2026-12-31 | `de0cc34` | `feat(catch)`：`CODE_PATTERN` 拆 `EVENT_TYPE_CODE_PATTERN`/`ENTITY_CODE_PATTERN` + 三校验器分用 + `rename_sink` 同纹 + 文案同步；测试夹具 rule/sink 码批量升 UPPER_SNAKE（~50 处）+ 新增分实体拒例；pytest 553 全绿、ruff 归零 |
+| 2026-12-31 | `818a874`（web 仓） | `feat(configEdit)`：`configEdit/constants` 双正则单源 + 三表单 `extraRules` 新建态注入 + placeholder 范本 |
 
 ## 7. 方案修正
 
