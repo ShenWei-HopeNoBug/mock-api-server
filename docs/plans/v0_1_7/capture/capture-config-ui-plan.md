@@ -191,3 +191,8 @@ watch 关时按钮也可点（预备配置合法）；不进 EDIT 菜单；无�
 ### 2026-12-27 —— `upsert_rule` enabled 缺省语义下沉服务端（§3/§4 契约 upsert 语义行）
 
 - 修正点：`enabled` 出表单（表格操作列启停按钮），upsert 缺省语义改「缺省=不更新」：没传→INSERT 默认 `false`（新建默认停用）/ UPDATE 保留原值——编辑表单不带 enabled 不再误启用。SQL 实现 `COALESCE(?,0)` + `COALESCE(?, capture_rule.enabled)`，详见 [capture-config-db-plan §16-4](capture-config-db-plan.md) 与 web 仓 `rule-form-baseform-changes`。
+
+### 2026-12-31 —— `type_description` 分字段进投递面（上条「词表不进投递面」部分修正）
+
+- 修正点：`event.type_description`（词表释义）以**独立字段**进规则读侧 dict 与 `CaptureEventPayload`，prompt 拆「类型释义/投递备注」两行——与已否决的回落案（单字段 `description` 双来源覆写）形态不同，各字段仍各自单一来源；`_rule_rows` 恢复 `capture_event_type` JOIN 但用 LEFT JOIN（词表行缺失不吞规则）；规则 `event.description` 语义不变（规则级备注）；
+- 动机：词表释义是类型稳定语义底座，不投递导致规则备注空时 agent 零上下文；UI 双「描述」label 消歧同批。详见 [capture-event-desc-dispatch-changes](capture-event-desc-dispatch-changes.md)。
