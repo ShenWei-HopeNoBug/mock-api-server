@@ -32,8 +32,10 @@ from lib.logger_lib import DB_LOGGER
 from .base import BaseSQLiteDB
 from .utils import _ensure_open, _fail, _ok
 
-# code 形态：字母开头 + 字母/数字/_/./-（'order.paid'/'devin_inbox'/'builtin.demo.api' 同款枚举形态）
-CODE_PATTERN = re.compile(r'^[a-zA-Z][a-zA-Z0-9_.\-]*$')
+# code 分实体形态：事件类型=小写蛇形分段、点分层级（'order.paid'/'a_b.action'）；
+# 规则/sink=全大写蛇形实体身份（'LOGIN_RULE'/'DEVIN_ACP_INBOX'）
+EVENT_TYPE_CODE_PATTERN = re.compile(r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$')
+ENTITY_CODE_PATTERN = re.compile(r'^[A-Z][A-Z0-9_]*$')
 
 # 当前支持的触发源与 sink 执行体类型（未知值写时拒绝；读取侧类型未知 warn-skip 前向兼容）
 SUPPORTED_TRIGGER_SOURCES = {'capture'}
@@ -49,8 +51,8 @@ _UPSERT_TIMESTAMP_SQL = "strftime('%Y-%m-%d %H:%M:%f','now','localtime')"
 # 事件类型词表行校验：code 必填合规，enabled 严格 bool
 def validate_event_type(record: Dict[str, Any]) -> Optional[str]:
   code = record.get('code')
-  if not code or not isinstance(code, str) or not CODE_PATTERN.match(code):
-    return f'事件类型 code 非法（{code}），须字母开头由字母/数字/_/./-组成'
+  if not code or not isinstance(code, str) or not EVENT_TYPE_CODE_PATTERN.match(code):
+    return f'事件类型 code 非法（{code}），须小写蛇形分段、点分层级（如 order.paid）'
   enabled = record.get('enabled')
   if enabled is not None and not isinstance(enabled, bool):
     return f'事件类型 enabled 非法（{enabled}），须为 bool'
@@ -60,8 +62,8 @@ def validate_event_type(record: Dict[str, Any]) -> Optional[str]:
 # 规则校验：code/url_pattern/event.type 必填；trigger/dispatch 字段形态逐项约束
 def validate_capture_rule(rule: CaptureRule) -> Optional[str]:
   rule_code = rule.get('code')
-  if not rule_code or not isinstance(rule_code, str) or not CODE_PATTERN.match(rule_code):
-    return f'规则 code 非法（{rule_code}），须字母开头由字母/数字/_/./-组成'
+  if not rule_code or not isinstance(rule_code, str) or not ENTITY_CODE_PATTERN.match(rule_code):
+    return f'规则 code 非法（{rule_code}），须全大写蛇形（如 LOGIN_RULE）'
   if 'name' in rule and not isinstance(rule.get('name'), str):
     return f'规则 name 非法（{rule.get("name")}），须为字符串'
   if 'enabled' in rule and not isinstance(rule.get('enabled'), bool):
@@ -116,8 +118,8 @@ def _validate_response_status(value: Any) -> Optional[str]:
 
 # sink 校验：code 必填合规 + 类型判别 + 类型必填字段
 def validate_agent_sink(code: str, config: AgentSinkConfig) -> Optional[str]:
-  if not code or not isinstance(code, str) or not CODE_PATTERN.match(code):
-    return f'sink code 非法（{code}），须字母开头由字母/数字/_/./-组成'
+  if not code or not isinstance(code, str) or not ENTITY_CODE_PATTERN.match(code):
+    return f'sink code 非法（{code}），须全大写蛇形（如 DEVIN_ACP_INBOX）'
   if 'enabled' in config and not isinstance(config.get('enabled'), bool):
     return f'sink enabled 非法（{config.get("enabled")}），须为 bool'
   sink_type = config.get('type')
@@ -644,8 +646,8 @@ class CaptureDB(BaseSQLiteDB):
   @_ensure_open(default=_fail(BIZ_UNKNOWN_ERROR, '改名失败'))
   def rename_sink(self, old_code: str, new_code: str) -> OperationResult:
     """sink 改名：单条 UPDATE，rule_sink/类型参数子表引用经 ON UPDATE CASCADE 级联"""
-    if not new_code or not CODE_PATTERN.match(new_code):
-      return _fail(BIZ_PARAM_INVALID, f'sink code 非法（{new_code}），须字母开头由字母/数字/_/./-组成')
+    if not new_code or not ENTITY_CODE_PATTERN.match(new_code):
+      return _fail(BIZ_PARAM_INVALID, f'sink code 非法（{new_code}），须全大写蛇形（如 DEVIN_ACP_INBOX）')
     try:
       cur = self._conn.execute('UPDATE agent_sink SET code=? WHERE code=?', (new_code, old_code))
       if cur.rowcount == 0:

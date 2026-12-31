@@ -33,6 +33,7 @@
 | [capture-agent-acp-round-session-changes](v0_1_7/capture/capture-agent-acp-round-session-changes.md) | `lib/agent_dispatch/{devin_acp,config}.py` / `qt_win/app.py` / `lib/db/capture_db.py` / `app_types` / `schema/capture/v1.sql` 注释 / `tests` | `devin_acp` 会话语义收窄「轮次级」：`session_id` 空=每抓包轮次自建仅内存（拆 `on_session_created` 回写钩 + `update_sink_session_id`），非空=用户钉住每轮领养；零 schema 迁移 | 待实施 |
 | [capture-event-desc-dispatch-changes](v0_1_7/capture/capture-event-desc-dispatch-changes.md) | `lib/db/capture_db.py` / `app_types` / `lib/capture/rule_match.py` / `lib/agent_dispatch/prompt.py` / `tests` + web 仓 `captureConfig.d.ts`/`captureEventType`/`captureRule` | 词表释义以独立字段 `type_description` 进读侧 dict/payload（分字段非回落，各源独立），prompt 拆「类型释义/投递备注」两行；web 双「描述」label 消歧同批 | 已实施 |
 | [capture-probe-devin-removal-changes](v0_1_7/capture/capture-probe-devin-removal-changes.md) | `qt_win/capture_config_edit_dialog.py` / `lib/agent_dispatch/__init__.py` / `CHANGELOG.md` + web 仓 `captureSink`/`useCaptureSinkApi`/`captureConfig.d.ts` | `/agent_sink/probe_devin` 桥接口与 sink tab「探测 devin」按钮整体下线：探测可见化已由 env 域 devin_path 全局入口承担，devin 专属接口挂 sink 命名空间错位；`resolve_devin_path` 本体保留 | 已实施 |
+| [capture-code-format-changes](v0_1_7/capture/capture-code-format-changes.md) | `lib/db/capture_db.py` / `tests/lib/db/test_capture_db.py` + web 仓 `configEdit` 三表单 | code 分实体风格硬约束：事件类型小写蛇形分段点分层级、规则/sink 全大写蛇形（`CODE_PATTERN` 拆双正则收紧，`-` 移出）；web 表单同纹校验同批 | 待实施 |
 
 ### ui/
 

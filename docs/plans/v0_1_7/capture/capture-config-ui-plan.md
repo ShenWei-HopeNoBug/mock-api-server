@@ -200,3 +200,7 @@ watch 关时按钮也可点（预备配置合法）；不进 EDIT 菜单；无�
 ### 2026-12-31 —— `/agent_sink/probe_devin` 桥接口下线（§2「附加接口」行 / §4 契约表行 / §8 手测项）
 
 - 修正点：`/agent_sink/probe_devin` 与 sink tab「探测 devin」按钮整体移除——探测可见化职责已由 env 域 devin_path 全局入口承担，devin 专属接口挂通用 sink 命名空间语义错位（sink 类型将扩至非 devin 系）；`resolve_devin_path` 本体保留（装配链在用），`__init__.py` 再导出摘除。破坏性桥契约变更，v0.1.7 未发布窗口 + Qt/web 同批。详见 [capture-probe-devin-removal-changes](capture-probe-devin-removal-changes.md)。
+
+### 2026-12-31 —— code 分实体风格硬约束（写入校验收紧）
+
+- 修正点：`CODE_PATTERN`（`^[a-zA-Z][a-zA-Z0-9_.\-]*$`）拆为 `EVENT_TYPE_CODE_PATTERN`（小写蛇形分段点分层级）+ `ENTITY_CODE_PATTERN`（全大写蛇形）两常量，三校验器分用，`-` 移出字符集——事件类型是订阅分发键值得层级形态约束，规则/sink 实体身份用 `UPPER_SNAKE` 常量感；web 表单 `extraRules` 同纹镜像（新建态注入）。破坏性校验收紧，v0.1.7 未发布窗口内。详见 [capture-code-format-changes](capture-code-format-changes.md)。
