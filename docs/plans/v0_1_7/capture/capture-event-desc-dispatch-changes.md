@@ -90,7 +90,8 @@
 
 | 日期 | commit | 内容 |
 |---|---|---|
-| - | - | - |
+| 2026-12-31 | `ce94e66` | `feat(catch)`：`_rule_rows` LEFT JOIN 词表带 `t.description`（`event` 三键）；`RuleEvent`/`CaptureEventPayload` +`type_description`；`_build_payload` 载荷新键；`render_prompt` 拆「类型释义/投递备注」行（释义非空才出）；测试 3 文件断言更新 + 3 新用例 |
+| 2026-12-31 | `10f7783`（web 仓） | `feat(configEdit)`：d.ts 补 `type_description`；词表/规则表单「描述」→「类型释义」/「投递备注」；`eventTypeTooltip` 取随行值并删 `eventTypeMap` |
 
 ## 8. 方案修正
 
