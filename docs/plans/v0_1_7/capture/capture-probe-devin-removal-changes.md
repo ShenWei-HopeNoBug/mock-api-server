@@ -53,7 +53,8 @@
 
 | 日期 | commit | 内容 |
 |---|---|---|
-| 2026-12-31 | 见 git log | `refactor(catch)`：删 `_handle_sink_probe_devin` + `/agent_sink/probe_devin` 路由 + dialog 两处 import；`__init__.py` 摘 `resolve_devin_path` 再导出；CHANGELOG 摘除 `probe_devin` 表述。web 侧 `refactor(configEdit)` 同 commit 批次（hash 见 web 仓） |
+| 2026-12-31 | `ccee2f6` | `refactor(catch)`：删 `_handle_sink_probe_devin` + `/agent_sink/probe_devin` 路由 + dialog 两处 import；`__init__.py` 摘 `resolve_devin_path` 再导出；CHANGELOG 摘除 `probe_devin` 表述 |
+| 2026-12-31 | `8fbe441`（web 仓） | `refactor(configEdit)`：按钮/`probeDevin`/`ProbeDevin*` 类型移除 |
 
 ## 7. 方案修正
 
