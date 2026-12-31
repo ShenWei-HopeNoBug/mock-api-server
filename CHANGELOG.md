@@ -8,7 +8,7 @@
 
 ### Added
 
-- 监控与投递配置 GUI 面板：抓包配置弹窗新增「监控与投递配置…」入口，webview 弹窗 `CaptureConfigEditDialog` 三 tab 管理 `capture.db`（事件类型词表/触发规则/投递 sink）——`CaptureDB` 读面扩 Query TypedDict + page/count 分页契约 + `ref_count` 引用计数子查询；新增 `captureConfig` 桥命名空间（三实体 CRUD + `test_match` 试匹配 + `probe_devin` 探测 + `/system/pick_*` 路径选择）；词表引用>0 禁删、sink 引用警告、规则复制、标识符编辑态只读；写操作提示重启抓包后生效（快照语义）；web 侧 `mock-api-server-web-v3` 仓 `configEdit` `/capture` 路由组配套（含 `resolve_devin_path` 模块级提取供 sink/probe 同链）
+- 监控与投递配置 GUI 面板：抓包配置弹窗新增「监控与投递配置…」入口，webview 弹窗 `CaptureConfigEditDialog` 三 tab 管理 `capture.db`（事件类型词表/触发规则/投递 sink）——`CaptureDB` 读面扩 Query TypedDict + page/count 分页契约 + `ref_count` 引用计数子查询；新增 `captureConfig` 桥命名空间（三实体 CRUD + `test_match` 试匹配 + `/system/pick_*` 路径选择）；词表引用>0 禁删、sink 引用警告、规则复制、标识符编辑态只读；写操作提示重启抓包后生效（快照语义）；web 侧 `mock-api-server-web-v3` 仓 `configEdit` `/capture` 路由组配套（含 `resolve_devin_path` 模块级提取）
 - 抓包事件 agent 投递（`devin_cli` sink）：watch 命中事件按规则 `dispatch.sinks` 名单经 `devin -r <session_id> -p` 注入 Devin Desktop 本地会话；`lib/agent_dispatch` 新包（per-sink 队列 + worker 串行投递，`session_locked` 队首驻留退避重试、驻留期聚合 digest 补灌，`devin_path` 三级探测，sink 集存 `capture.db`）
 - MCP agent 引导体系：`appServer/static/docs/mcp/` 入库文档集（索引/命中机制/CRUD 配方/变体/生命周期 5 篇）+ `get_mock_guide` 工具（url/file_path/content 三通道）+ initialize `instructions` 注入 + 工具 docstring 机制摘要 + mutation 返回 `requires_restart` 标记
 - 测试组 MCP 工具面：`list/get/create/update/delete/enable/disable` 测试组、`get_enabled_test_group` 探针、`copy_api_to_test_group`，`create_mock_api` 新增 `group_id`（组内直建，悬空组拒绝）、`list_mock_apis` 新增 `group_id` 过滤；文档集 +`TEST_GROUPS.md`

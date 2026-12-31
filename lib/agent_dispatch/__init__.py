@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from .base_sink import BaseAgentSink, DeliveryError, LockedError
-from .config import create_agent_dispatcher, resolve_devin_path
+from .config import create_agent_dispatcher
 from .devin_acp import DevinAcpSink
 from .devin_cli import DevinCliSink
 from .dispatcher import AgentDispatcher
@@ -16,5 +16,4 @@ __all__ = [
   'create_agent_dispatcher',
   'render_digest',
   'render_prompt',
-  'resolve_devin_path',
 ]

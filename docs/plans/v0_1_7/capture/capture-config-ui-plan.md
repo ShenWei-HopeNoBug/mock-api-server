@@ -196,3 +196,7 @@ watch 关时按钮也可点（预备配置合法）；不进 EDIT 菜单；无�
 
 - 修正点：`event.type_description`（词表释义）以**独立字段**进规则读侧 dict 与 `CaptureEventPayload`，prompt 拆「类型释义/投递备注」两行——与已否决的回落案（单字段 `description` 双来源覆写）形态不同，各字段仍各自单一来源；`_rule_rows` 恢复 `capture_event_type` JOIN 但用 LEFT JOIN（词表行缺失不吞规则）；规则 `event.description` 语义不变（规则级备注）；
 - 动机：词表释义是类型稳定语义底座，不投递导致规则备注空时 agent 零上下文；UI 双「描述」label 消歧同批。详见 [capture-event-desc-dispatch-changes](capture-event-desc-dispatch-changes.md)。
+
+### 2026-12-31 —— `/agent_sink/probe_devin` 桥接口下线（§2「附加接口」行 / §4 契约表行 / §8 手测项）
+
+- 修正点：`/agent_sink/probe_devin` 与 sink tab「探测 devin」按钮整体移除——探测可见化职责已由 env 域 devin_path 全局入口承担，devin 专属接口挂通用 sink 命名空间语义错位（sink 类型将扩至非 devin 系）；`resolve_devin_path` 本体保留（装配链在用），`__init__.py` 再导出摘除。破坏性桥契约变更，v0.1.7 未发布窗口 + Qt/web 同批。详见 [capture-probe-devin-removal-changes](capture-probe-devin-removal-changes.md)。
